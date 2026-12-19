@@ -41,12 +41,23 @@ FloatingWindow {
     }
 
     // A menu that closes hands the keyboard back, except to a dialog it just opened.
-    // Copy All or Select All, whichever settings.json "allAction" picks.
+    // settings.json "allAction": mark everything, copy everything, or both (the default).
     function allAction() {
-        if (AppSettings.allAction === "select")
+        if (AppSettings.allAction !== "copy")
             currentPane?.selectAll();
-        else
+        if (AppSettings.allAction !== "select")
             currentPane?.copyAll();
+    }
+
+    function allActionLabel() {
+        switch (AppSettings.allAction) {
+        case "select":
+            return I18n.tr("Select All", "terminal menu item");
+        case "copy":
+            return I18n.tr("Copy All", "terminal menu item, copies the whole history");
+        default:
+            return I18n.tr("Select and Copy All", "terminal menu item, marks and copies the whole history");
+        }
     }
 
     function focusTerminal() {
@@ -405,7 +416,7 @@ FloatingWindow {
 
         DMenuItem {
             iconName: AppSettings.allAction === "select" ? "select_all" : "copy_all"
-            text: AppSettings.allAction === "select" ? I18n.tr("Select All", "terminal menu item") : I18n.tr("Copy All", "terminal menu item, copies the whole history")
+            text: window.allActionLabel()
             shortcutText: window.hint("allAction")
             onClicked: {
                 terminalMenu.close();

@@ -44,7 +44,7 @@ public:
 		QString tabBar = QStringLiteral("multiple"); // multiple | always
 		QString newTabDirectory = QStringLiteral("active"); // active | home
 		QString scrollbar = QStringLiteral("auto"); // auto | always | never
-		QString allAction = QStringLiteral("copy"); // copy | select: what "all" in the menu and its key do
+		QString allAction = QStringLiteral("selectAndCopy"); // selectAndCopy | copy | select: what "all" in the menu and its key do
 		// action -> key sequences; an empty list disables the action
 		std::map<QString, QStringList> keybinds = defaultKeybinds();
 

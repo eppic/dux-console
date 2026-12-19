@@ -93,11 +93,13 @@ private slots:
 
 	void allActionModes() {
 		ConsoleSettings::Values v;
-		QCOMPARE(v.allAction, QString("copy"));
+		QCOMPARE(v.allAction, QString("selectAndCopy"));
 		QVERIFY(ConsoleSettings::parse(R"({"allAction": "select"})", v));
 		QCOMPARE(v.allAction, QString("select"));
-		QVERIFY(ConsoleSettings::parse(R"({"allAction": "everything"})", v));
+		QVERIFY(ConsoleSettings::parse(R"({"allAction": "copy"})", v));
 		QCOMPARE(v.allAction, QString("copy"));
+		QVERIFY(ConsoleSettings::parse(R"({"allAction": "everything"})", v));
+		QCOMPARE(v.allAction, QString("selectAndCopy"));
 	}
 
 	void keybindDefaults() {

@@ -125,7 +125,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error)
 		if (v2 == "auto" || v2 == "always" || v2 == "never") v.scrollbar = v2;
 	}
 	if (QString v2; readString(o, "allAction", v2)) {
-		if (v2 == "copy" || v2 == "select") v.allAction = v2;
+		if (v2 == "selectAndCopy" || v2 == "copy" || v2 == "select") v.allAction = v2;
 	}
 	if (QString v2; readString(o, "newTabDirectory", v2)) {
 		if (v2 == "active" || v2 == "home") v.newTabDirectory = v2;
