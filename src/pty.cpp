@@ -11,6 +11,7 @@
 #include <QFile>
 
 #include <fcntl.h>
+#include <poll.h>
 #include <pty.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
@@ -34,12 +35,23 @@ Pty::Pty(QObject* parent): QObject(parent) {
 }
 
 Pty::~Pty() {
+	this->stopReading();
 	if (this->mPid > 0) {
 		::kill(this->mPid, SIGHUP);
 		int st = 0;
 		::waitpid(this->mPid, &st, WNOHANG);
 	}
 	if (this->mFd >= 0) ::close(this->mFd);
+}
+
+void Pty::stopReading() {
+	if (!this->mReader.joinable()) return;
+	const char wake = 1;
+	while (::write(this->mWake[1], &wake, 1) < 0 && errno == EINTR) {}
+	this->mReader.join();
+	::close(this->mWake[0]);
+	::close(this->mWake[1]);
+	this->mWake[0] = this->mWake[1] = -1;
 }
 
 bool Pty::start(
@@ -103,8 +115,9 @@ bool Pty::start(
 	::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
 	::fcntl(fd, F_SETFD, FD_CLOEXEC);
 
-	this->mReadNotifier = new QSocketNotifier(fd, QSocketNotifier::Read, this);
-	QObject::connect(this->mReadNotifier, &QSocketNotifier::activated, this, &Pty::onReadable);
+	if (::pipe2(this->mWake, O_CLOEXEC) == 0) {
+		this->mReader = std::thread([this] { this->readLoop(); });
+	}
 	this->mWriteNotifier = new QSocketNotifier(fd, QSocketNotifier::Write, this);
 	this->mWriteNotifier->setEnabled(false);
 	QObject::connect(this->mWriteNotifier, &QSocketNotifier::activated, this, &Pty::onWritable);
@@ -143,22 +156,41 @@ void Pty::onWritable() {
 	if (this->mWriteNotifier) this->mWriteNotifier->setEnabled(!this->mPending.isEmpty());
 }
 
-void Pty::onReadable() {
-	char buf[65536];
-	while (this->mFd >= 0) {
-		const auto n = ::read(this->mFd, buf, sizeof(buf));
+bool Pty::drain(char* buf, size_t size) {
+	while (true) {
+		const auto n = ::read(this->mFd, buf, size);
 		if (n > 0) {
-			emit this->data(QByteArray(buf, static_cast<qsizetype>(n)));
+			if (this->mSink) this->mSink(buf, static_cast<size_t>(n));
 		} else if (n < 0 && errno == EINTR) {
 			continue;
 		} else if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-			return;
+			return true;
 		} else {
-			// EOF or EIO: the child side is gone.
-			this->reap();
-			return;
+			return false; // EOF or EIO: the child side is gone
 		}
 	}
+}
+
+void Pty::readLoop() {
+	static constexpr size_t BufSize = 65536;
+	std::vector<char> buf(BufSize);
+	pollfd fds[2] = {{this->mFd, POLLIN, 0}, {this->mWake[0], POLLIN, 0}};
+	while (true) {
+		if (::poll(fds, 2, -1) < 0) {
+			if (errno == EINTR) continue;
+			break;
+		}
+		if (fds[1].revents) {
+			// Asked to stop: pass on what the program wrote before it went.
+			this->drain(buf.data(), BufSize);
+			return;
+		}
+		if (fds[0].revents && !this->drain(buf.data(), BufSize)) break;
+	}
+	QMetaObject::invokeMethod(this, &Pty::reap, Qt::QueuedConnection);
+	// Stay until stopReading() so it can always join.
+	pollfd wake = {this->mWake[0], POLLIN, 0};
+	while (::poll(&wake, 1, -1) < 0 && errno == EINTR) {}
 }
 
 void Pty::poll() {
@@ -168,8 +200,8 @@ void Pty::poll() {
 	if (r == this->mPid) {
 		this->mPid = -1;
 		this->mPoll.stop();
-		// Pick up output written just before the exit.
-		this->onReadable();
+		// The reader passes on output written just before the exit.
+		this->stopReading();
 		if (this->mFd >= 0) {
 			::close(this->mFd);
 			this->mFd = -1;
@@ -180,7 +212,6 @@ void Pty::poll() {
 }
 
 void Pty::reap() {
-	if (this->mReadNotifier) this->mReadNotifier->setEnabled(false);
 	if (this->mWriteNotifier) this->mWriteNotifier->setEnabled(false);
 	// The poll timer collects the exit status; if the child is still around
 	// (it closed the tty without exiting) it goes on polling.

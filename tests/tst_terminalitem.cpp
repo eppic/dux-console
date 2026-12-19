@@ -7,6 +7,7 @@
 #include <QWheelEvent>
 #include <QSignalSpy>
 #include <QTest>
+#include <QThread>
 
 #include "terminalitem.hpp"
 
@@ -105,6 +106,21 @@ private slots:
 		QVERIFY(spy.wait(3000));
 		QCOMPARE(spy.first().first().toInt(), 7);
 		QVERIFY(!t->running());
+	}
+
+	void keepsOutputWrittenJustBeforeExit() {
+		auto t = make("printf last-words");
+		QSignalSpy spy(t.get(), &TerminalItem::exited);
+		QVERIFY(spy.wait(3000));
+		QVERIFY(t->screenText().contains("last-words"));
+	}
+
+	// Output is read and parsed off the UI thread: a busy UI does not hold the program back.
+	void readsOutputWhileTheUiIsBusy() {
+		auto t = make("seq 1 100000; sleep 3");
+		QTRY_VERIFY_WITH_TIMEOUT(t->running(), 1000);
+		QThread::msleep(1500); // no events are processed meanwhile
+		QVERIFY(t->screenText().contains("100000"));
 	}
 
 	void forwardsInputAndEchoes() {

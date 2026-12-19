@@ -5,13 +5,19 @@
 #include <QSocketNotifier>
 #include <QStringList>
 #include <QTimer>
+#include <functional>
+#include <thread>
 #include <sys/types.h>
 
-// A child process on a pseudo terminal.
+// A child process on a pseudo terminal. Output is read on a thread of its own, so a slow UI
+// never holds the program back; writes, resizing and the exit go through the UI thread.
 class Pty: public QObject {
 	Q_OBJECT
 
 public:
+	// Gets every chunk the program writes, on the reader thread.
+	using Sink = std::function<void(const char* data, size_t len)>;
+
 	explicit Pty(QObject* parent = nullptr);
 	~Pty() override;
 
@@ -29,6 +35,11 @@ public:
 	void resize(int cols, int rows, int pixelWidth, int pixelHeight);
 	void write(const QByteArray& data);
 	void hangup();
+	// Must be set before start().
+	void setSink(Sink sink) { this->mSink = std::move(sink); }
+	// Ends the reader thread after it passed on what is still waiting; the sink is not called
+	// after this returns. Must not be called while the sink's caller waits on the caller.
+	void stopReading();
 
 	[[nodiscard]] bool running() const { return this->mPid > 0; }
 	[[nodiscard]] pid_t pid() const { return this->mPid; }
@@ -37,18 +48,21 @@ public:
 	[[nodiscard]] bool idleInForeground() const;
 
 signals:
-	void data(const QByteArray& bytes);
 	void finished(int exitCode);
 
 private:
-	void onReadable();
+	void readLoop();
+	// Reads until nothing is waiting; false once the program's side is closed.
+	bool drain(char* buf, size_t size);
 	void onWritable();
 	void poll();
 	void reap();
 
 	int mFd = -1;
 	pid_t mPid = -1;
-	QSocketNotifier* mReadNotifier = nullptr;
+	int mWake[2] = {-1, -1}; // wakes the reader to stop it
+	std::thread mReader;
+	Sink mSink;
 	QSocketNotifier* mWriteNotifier = nullptr;
 	QTimer mPoll;
 	QByteArray mPending;

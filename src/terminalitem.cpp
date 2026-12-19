@@ -15,6 +15,7 @@
 #include <QPainterPath>
 #include <QProcess>
 #include <QStyleHints>
+#include <QThread>
 
 namespace {
 
@@ -171,7 +172,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->applyCursorDefaults();
 	this->updateFont();
 
-	QObject::connect(&this->mPty, &Pty::data, this, &TerminalItem::onPtyData);
+	this->mPty.setSink([this](const char* data, size_t len) { this->onPtyOutput(data, len); });
 	QObject::connect(&this->mPty, &Pty::finished, this, &TerminalItem::onPtyFinished);
 
 	this->mBlinkTimer.setInterval(BlinkMs);
@@ -189,6 +190,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 
 TerminalItem::~TerminalItem() {
 	this->mPty.disconnect(this);
+	this->mPty.stopReading(); // nothing touches the terminal from the reader after this
 	this->mPty.hangup();
 	ghostty_tracked_grid_ref_free(this->mAnchor);
 	ghostty_formatter_free(this->mFormatter);
@@ -305,6 +307,7 @@ void TerminalItem::setWorkingDirectory(const QString& v) {
 
 // The colors set here are the defaults; programs can still change them with OSC sequences.
 void TerminalItem::applyColors() {
+	const auto lock = this->lockTerminal();
 	const auto fg = toRgb(this->mForeground);
 	const auto bg = toRgb(this->mBackground);
 	const auto cursor = toRgb(this->mCursorColor);
@@ -325,6 +328,7 @@ void TerminalItem::applyColors() {
 }
 
 void TerminalItem::applyCursorDefaults() {
+	const auto lock = this->lockTerminal();
 	GhosttyCursorStyle style = GHOSTTY_CURSOR_STYLE_BLOCK;
 	if (this->mCursorStyle == QLatin1String("bar")) style = GHOSTTY_CURSOR_STYLE_BAR;
 	else if (this->mCursorStyle == QLatin1String("underline")) style = GHOSTTY_CURSOR_STYLE_UNDERLINE;
@@ -335,6 +339,7 @@ void TerminalItem::applyCursorDefaults() {
 }
 
 void TerminalItem::applyScrollbackLimit() {
+	const auto lock = this->lockTerminal();
 	const auto lines = static_cast<size_t>(this->mScrollbackMax);
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
 }
@@ -347,9 +352,11 @@ void TerminalItem::updateFont() {
 	this->mFont.setPointSizeF(this->mFontSize);
 
 	const QFontMetricsF fm(this->mFont);
+	auto lock = this->lockTerminal();
 	this->mCellW = std::max(1.0, std::round(fm.horizontalAdvance(QLatin1Char('M'))));
 	this->mCellH = std::max(1.0, std::ceil(fm.height()));
 	this->mAscent = fm.ascent();
+	lock.unlock();
 
 	emit this->fontChanged();
 	this->recalcGrid();
@@ -377,11 +384,13 @@ void TerminalItem::recalcGrid() {
 	const int rows = std::clamp(static_cast<int>((this->height() - 2.0 * this->mPaddingY) / this->mCellH), 1, 0xffff);
 	const bool sizeChanged = cols != this->mCols || rows != this->mRows;
 
+	auto lock = this->lockTerminal();
 	this->mCols = cols;
 	this->mRows = rows;
 	// Also tells the terminal a new cell size after a font change. The primary screen re-wraps long lines.
 	ghostty_terminal_resize(this->mTerm, static_cast<uint16_t>(cols), static_cast<uint16_t>(rows),
 	    static_cast<uint32_t>(this->mCellW), static_cast<uint32_t>(this->mCellH));
+	lock.unlock();
 	if (!sizeChanged) return;
 
 	this->mPty.resize(cols, rows, static_cast<int>(this->width()), static_cast<int>(this->height()));
@@ -431,11 +440,23 @@ void TerminalItem::ensureStarted() {
 }
 
 void TerminalItem::writeToTerminal(const QByteArray& bytes) {
+	const auto lock = this->lockTerminal();
 	ghostty_terminal_vt_write(this->mTerm, reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
 }
 
-void TerminalItem::onPtyData(const QByteArray& bytes) {
-	this->writeToTerminal(bytes);
+void TerminalItem::onPtyOutput(const char* data, size_t len) {
+	{
+		const auto lock = this->lockTerminal();
+		ghostty_terminal_vt_write(this->mTerm, reinterpret_cast<const uint8_t*>(data), len);
+	}
+	// However much arrives, the UI hears about it once per event-loop turn.
+	if (!this->mOutputPending.exchange(true)) {
+		QMetaObject::invokeMethod(this, &TerminalItem::onOutputParsed, Qt::QueuedConnection);
+	}
+}
+
+void TerminalItem::onOutputParsed() {
+	this->mOutputPending = false;
 	this->mBlinkOn = true;
 	this->refreshScrollState();
 	this->update();
@@ -448,12 +469,21 @@ void TerminalItem::onPtyFinished(int code) {
 
 // ---- libghostty-vt callbacks ------------------------------------------------------
 
+// The callbacks run wherever the terminal is fed, mostly on the reader thread; Qt objects are
+// only touched on the UI thread.
 void TerminalItem::cbWritePty(GhosttyTerminal /*terminal*/, void* user, const uint8_t* data, size_t len) {
-	static_cast<TerminalItem*>(user)->mPty.write(QByteArray(reinterpret_cast<const char*>(data), static_cast<qsizetype>(len)));
+	auto* self = static_cast<TerminalItem*>(user);
+	QByteArray bytes(reinterpret_cast<const char*>(data), static_cast<qsizetype>(len));
+	if (QThread::currentThread() == self->thread()) {
+		self->mPty.write(bytes);
+	} else {
+		QMetaObject::invokeMethod(self, [self, bytes] { self->mPty.write(bytes); }, Qt::QueuedConnection);
+	}
 }
 
 void TerminalItem::cbBell(GhosttyTerminal /*terminal*/, void* user) {
-	emit static_cast<TerminalItem*>(user)->bell();
+	auto* self = static_cast<TerminalItem*>(user);
+	QMetaObject::invokeMethod(self, &TerminalItem::bell, Qt::QueuedConnection);
 }
 
 void TerminalItem::cbTitleChanged(GhosttyTerminal terminal, void* user) {
@@ -461,9 +491,11 @@ void TerminalItem::cbTitleChanged(GhosttyTerminal terminal, void* user) {
 	GhosttyString title {};
 	if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TITLE, &title) != GHOSTTY_SUCCESS) return;
 	const auto text = QString::fromUtf8(reinterpret_cast<const char*>(title.ptr), static_cast<qsizetype>(title.len));
-	if (text == self->mTitle) return;
-	self->mTitle = text;
-	emit self->titleChanged();
+	QMetaObject::invokeMethod(self, [self, text] {
+		if (text == self->mTitle) return;
+		self->mTitle = text;
+		emit self->titleChanged();
+	}, Qt::QueuedConnection);
 }
 
 bool TerminalItem::cbSize(GhosttyTerminal /*terminal*/, void* user, GhosttySizeReportSize* out) {
@@ -478,6 +510,7 @@ bool TerminalItem::cbSize(GhosttyTerminal /*terminal*/, void* user, GhosttySizeR
 // ---- scrolling ----------------------------------------------------------------
 
 GhosttyTerminalScrollbar TerminalItem::scrollbar() const {
+	const auto lock = this->lockTerminal();
 	GhosttyTerminalScrollbar bar {};
 	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
 	return bar;
@@ -499,12 +532,14 @@ int TerminalItem::scrollOffset() const {
 }
 
 bool TerminalItem::altScreen() const {
+	const auto lock = this->lockTerminal();
 	GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
 	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
 	return screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
 }
 
 void TerminalItem::setScrollOffset(int v) {
+	const auto lock = this->lockTerminal();
 	v = std::clamp(v, 0, this->scrollbackCount());
 	if (v == this->scrollOffset()) return;
 	GhosttyTerminalScrollViewport target {};
@@ -518,6 +553,7 @@ void TerminalItem::setScrollOffset(int v) {
 
 // Called after the terminal changed: QML hears about history, offset and screen changes.
 void TerminalItem::refreshScrollState() {
+	const auto lock = this->lockTerminal();
 	const bool alt = this->altScreen();
 	bool changed = false;
 	if (alt != this->mCachedAlt) {
@@ -550,6 +586,7 @@ void TerminalItem::scheduleScrollChanged() {
 // ---- text -------------------------------------------------------------------
 
 QString TerminalItem::rowText(GhosttyPointTag tag, uint32_t y) const {
+	const auto lock = this->lockTerminal();
 	QString out;
 	for (int x = 0; x < this->mCols; x++) {
 		GhosttyGridRef ref {};
@@ -573,12 +610,14 @@ QString TerminalItem::rowText(GhosttyPointTag tag, uint32_t y) const {
 }
 
 QString TerminalItem::screenText() const {
+	const auto lock = this->lockTerminal();
 	QStringList rows;
 	for (int r = 0; r < this->mRows; r++) rows << this->rowText(GHOSTTY_POINT_TAG_ACTIVE, static_cast<uint32_t>(r));
 	return rows.join('\n');
 }
 
 QString TerminalItem::formatSelection(const GhosttySelection& selection) const {
+	const auto lock = this->lockTerminal();
 	if (ghostty_formatter_set(this->mFormatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection) != GHOSTTY_SUCCESS) return {};
 	uint8_t* buf = nullptr;
 	size_t len = 0;
@@ -599,22 +638,26 @@ QString TerminalItem::currentDirectory() const {
 // ---- selection ----------------------------------------------------------------
 
 bool TerminalItem::hasSelection() const {
+	const auto lock = this->lockTerminal();
 	GhosttySelection selection {};
 	return ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS;
 }
 
 QString TerminalItem::selectedText() const {
+	const auto lock = this->lockTerminal();
 	GhosttySelection selection {};
 	if (ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) != GHOSTTY_SUCCESS) return {};
 	return this->formatSelection(selection);
 }
 
 void TerminalItem::setSelection(const GhosttySelection& selection) {
+	const auto lock = this->lockTerminal();
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
 	this->update();
 }
 
 void TerminalItem::clearSelection() {
+	const auto lock = this->lockTerminal();
 	this->mSelecting = false;
 	if (!this->hasSelection()) return;
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
@@ -629,6 +672,7 @@ void TerminalItem::setPrimarySelectionText() {
 // "All" runs from the oldest history line shown to the last line with text, so no blank rows
 // at the bottom come along.
 bool TerminalItem::allSelection(GhosttySelection* out) const {
+	const auto lock = this->lockTerminal();
 	int last = this->mRows - 1;
 	while (last > 0 && this->rowText(GHOSTTY_POINT_TAG_ACTIVE, static_cast<uint32_t>(last)).isEmpty()) last--;
 	const int hidden = this->historyRows() - this->scrollbackCount();
@@ -641,6 +685,7 @@ bool TerminalItem::allSelection(GhosttySelection* out) const {
 }
 
 void TerminalItem::selectAll() {
+	const auto lock = this->lockTerminal();
 	GhosttySelection selection {};
 	if (!this->allSelection(&selection)) return;
 	this->mSelecting = false;
@@ -649,6 +694,7 @@ void TerminalItem::selectAll() {
 }
 
 void TerminalItem::copyAll() {
+	const auto lock = this->lockTerminal();
 	GhosttySelection selection {};
 	if (!this->allSelection(&selection)) return;
 	const auto text = this->formatSelection(selection);
@@ -660,6 +706,7 @@ void TerminalItem::copyAll() {
 // prompt gets Ctrl+L and redraws the whole prompt itself; anything else keeps the
 // cursor's line, moved to the top. Full-screen apps own their screen, so nothing happens there.
 void TerminalItem::clearScreen() {
+	const auto lock = this->lockTerminal();
 	if (this->altScreen()) return;
 	this->setScrollOffset(0);
 	this->clearSelection();
@@ -693,6 +740,7 @@ void TerminalItem::copySelection() {
 }
 
 bool TerminalItem::modeEnabled(GhosttyMode mode) const {
+	const auto lock = this->lockTerminal();
 	GhosttyTerminalModeConfig config {};
 	config.mode = mode;
 	if (ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MODE, &config) != GHOSTTY_SUCCESS) return false;
@@ -724,7 +772,11 @@ void TerminalItem::pasteClipboard() {
 // ---- painting ---------------------------------------------------------------
 
 void TerminalItem::paint(QPainter* p) {
-	ghostty_render_state_update(this->mRender, this->mTerm);
+	{
+		const auto lock = this->lockTerminal();
+		ghostty_render_state_begin_update(this->mRender, this->mTerm);
+	}
+	ghostty_render_state_end_update(this->mRender);
 
 	auto colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
 	ghostty_render_state_get(this->mRender, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
@@ -906,6 +958,7 @@ void TerminalItem::sendText(const QString& text) {
 
 // Encodes a key for the app the way it asked for (legacy xterm sequences, or the Kitty keyboard protocol).
 bool TerminalItem::sendKey(QKeyEvent* e, GhosttyKeyAction action) {
+	const auto lock = this->lockTerminal();
 	const auto m = e->modifiers();
 	auto info = keyInfo(e->key(), m & Qt::KeypadModifier);
 	GhosttyMods mods = modsOf(m);
@@ -941,6 +994,7 @@ bool TerminalItem::sendKey(QKeyEvent* e, GhosttyKeyAction action) {
 }
 
 void TerminalItem::sendKeyCode(GhosttyKey key, GhosttyMods mods) {
+	const auto lock = this->lockTerminal();
 	this->mKeyText.clear();
 	ghostty_key_event_set_action(this->mKeyEvent, GHOSTTY_KEY_ACTION_PRESS);
 	ghostty_key_event_set_key(this->mKeyEvent, key);
@@ -1022,12 +1076,14 @@ GhosttyPoint TerminalItem::viewportPoint(const QPointF& p) const {
 }
 
 bool TerminalItem::mouseTracking() const {
+	const auto lock = this->lockTerminal();
 	bool tracking = false;
 	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
 	return tracking;
 }
 
 void TerminalItem::sendMouse(GhosttyMouseAction action, GhosttyMouseButton button, const QPointF& pos, Qt::KeyboardModifiers mods) {
+	const auto lock = this->lockTerminal();
 	ghostty_mouse_encoder_set_from_terminal(this->mMouseEncoder, this->mTerm);
 	auto size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
 	size.screen_width = static_cast<uint32_t>(this->width());
@@ -1084,6 +1140,7 @@ bool TerminalItem::forwardMouse(QMouseEvent* e, GhosttyMouseAction action) {
 }
 
 void TerminalItem::mousePressEvent(QMouseEvent* e) {
+	const auto lock = this->lockTerminal();
 	this->forceActiveFocus(Qt::MouseFocusReason);
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_PRESS)) { e->accept(); return; }
 
@@ -1129,6 +1186,7 @@ void TerminalItem::mousePressEvent(QMouseEvent* e) {
 }
 
 void TerminalItem::mouseMoveEvent(QMouseEvent* e) {
+	const auto lock = this->lockTerminal();
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_MOTION)) { e->accept(); return; }
 	if (!this->mSelecting || !this->mAnchor) return;
 
@@ -1157,6 +1215,7 @@ void TerminalItem::mouseReleaseEvent(QMouseEvent* e) {
 }
 
 void TerminalItem::mouseDoubleClickEvent(QMouseEvent* e) {
+	const auto lock = this->lockTerminal();
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_PRESS)) { e->accept(); return; }
 	if (e->button() != Qt::LeftButton) return;
 

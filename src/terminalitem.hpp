@@ -7,12 +7,15 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QSet>
+#include <atomic>
+#include <mutex>
 #include <ghostty/vt.h>
 
 #include "pty.hpp"
 
 // A terminal screen: libghostty-vt for the emulation, a Pty for the shell,
-// painted as a monospace grid.
+// painted as a monospace grid. The program's output is parsed on the Pty's reader thread;
+// everything that touches the terminal holds mTermLock.
 class TerminalItem: public QQuickPaintedItem {
 	Q_OBJECT
 	Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY fontChanged)
@@ -149,8 +152,14 @@ private:
 	static void cbTitleChanged(GhosttyTerminal terminal, void* user);
 	static bool cbSize(GhosttyTerminal terminal, void* user, GhosttySizeReportSize* out);
 
-	void onPtyData(const QByteArray& bytes);
+	// Reader thread: one chunk of output.
+	void onPtyOutput(const char* data, size_t len);
+	// UI thread: the terminal changed since the last call.
+	void onOutputParsed();
 	void onPtyFinished(int code);
+	[[nodiscard]] std::unique_lock<std::recursive_mutex> lockTerminal() const {
+		return std::unique_lock(this->mTermLock);
+	}
 	void updateFont();
 	void applyColors();
 	void applyCursorDefaults();
@@ -182,6 +191,8 @@ private:
 	void pasteText(QString text);
 
 	Pty mPty;
+	mutable std::recursive_mutex mTermLock;
+	std::atomic<bool> mOutputPending = false;
 	GhosttyTerminal mTerm = nullptr;
 	GhosttyRenderState mRender = nullptr;
 	GhosttyRenderStateRowIterator mRowIter = nullptr;
