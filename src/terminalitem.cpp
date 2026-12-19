@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <climits>
 #include <cstring>
 
 #include <QCursor>
@@ -14,6 +15,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStyleHints>
 #include <QThread>
 
@@ -21,6 +23,8 @@ namespace {
 
 constexpr int BlinkMs = 530;
 constexpr int WheelLines = 3;
+constexpr int SearchRefreshMs = 150;
+constexpr int MaxMatches = 100000;
 
 QElapsedTimer gLastDoubleClick; // NOLINT: UI-thread only
 
@@ -186,6 +190,11 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 		}
 	});
 	this->mBlinkTimer.start();
+
+	// New output while searching: the matches follow, a few times a second at most.
+	this->mSearchRefresh.setSingleShot(true);
+	this->mSearchRefresh.setInterval(SearchRefreshMs);
+	QObject::connect(&this->mSearchRefresh, &QTimer::timeout, this, [this] { this->runSearch(true); });
 }
 
 TerminalItem::~TerminalItem() {
@@ -193,6 +202,7 @@ TerminalItem::~TerminalItem() {
 	this->mPty.stopReading(); // nothing touches the terminal from the reader after this
 	this->mPty.hangup();
 	ghostty_tracked_grid_ref_free(this->mAnchor);
+	ghostty_tracked_grid_ref_free(this->mSearchAnchor);
 	ghostty_formatter_free(this->mFormatter);
 	ghostty_mouse_event_free(this->mMouseEvent);
 	ghostty_mouse_encoder_free(this->mMouseEncoder);
@@ -288,6 +298,34 @@ void TerminalItem::setSelectionTextColor(const QColor& v) {
 	this->applyColors();
 }
 
+void TerminalItem::setMatchColor(const QColor& v) {
+	if (v == this->mMatchColor) return;
+	this->mMatchColor = v;
+	emit this->colorsChanged();
+	this->update();
+}
+
+void TerminalItem::setMatchTextColor(const QColor& v) {
+	if (v == this->mMatchText) return;
+	this->mMatchText = v;
+	emit this->colorsChanged();
+	this->update();
+}
+
+void TerminalItem::setCurrentMatchColor(const QColor& v) {
+	if (v == this->mCurrentMatchColor) return;
+	this->mCurrentMatchColor = v;
+	emit this->colorsChanged();
+	this->update();
+}
+
+void TerminalItem::setCurrentMatchTextColor(const QColor& v) {
+	if (v == this->mCurrentMatchText) return;
+	this->mCurrentMatchText = v;
+	emit this->colorsChanged();
+	this->update();
+}
+
 void TerminalItem::setPalette(const QVariantList& v) {
 	this->mPaletteVar = v;
 	this->applyColors();
@@ -342,6 +380,7 @@ void TerminalItem::applyScrollbackLimit() {
 	const auto lock = this->lockTerminal();
 	const auto lines = static_cast<size_t>(this->mScrollbackMax);
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
+	this->mGeneration++;
 }
 
 void TerminalItem::updateFont() {
@@ -396,6 +435,9 @@ void TerminalItem::recalcGrid() {
 	this->mPty.resize(cols, rows, static_cast<int>(this->width()), static_cast<int>(this->height()));
 	this->setScrollOffset(this->scrollOffset());
 	this->refreshScrollState();
+	// Long lines were wrapped anew: the matches are found again right away.
+	this->mGeneration++;
+	if (!this->mSearchQuery.isEmpty()) this->runSearch(true);
 	emit this->gridChanged();
 	this->update();
 }
@@ -442,12 +484,15 @@ void TerminalItem::ensureStarted() {
 void TerminalItem::writeToTerminal(const QByteArray& bytes) {
 	const auto lock = this->lockTerminal();
 	ghostty_terminal_vt_write(this->mTerm, reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+	this->mGeneration++;
+	this->terminalChanged();
 }
 
 void TerminalItem::onPtyOutput(const char* data, size_t len) {
 	{
 		const auto lock = this->lockTerminal();
 		ghostty_terminal_vt_write(this->mTerm, reinterpret_cast<const uint8_t*>(data), len);
+		this->mGeneration++;
 	}
 	// However much arrives, the UI hears about it once per event-loop turn.
 	if (!this->mOutputPending.exchange(true)) {
@@ -459,7 +504,12 @@ void TerminalItem::onOutputParsed() {
 	this->mOutputPending = false;
 	this->mBlinkOn = true;
 	this->refreshScrollState();
+	this->terminalChanged();
 	this->update();
+}
+
+void TerminalItem::terminalChanged() {
+	if (!this->mSearchQuery.isEmpty() && !this->mSearchRefresh.isActive()) this->mSearchRefresh.start();
 }
 
 void TerminalItem::onPtyFinished(int code) {
@@ -559,6 +609,7 @@ void TerminalItem::refreshScrollState() {
 	if (alt != this->mCachedAlt) {
 		this->mCachedAlt = alt;
 		this->clearSelection();
+		if (alt) this->endSearch();
 		changed = true;
 	}
 	// While the user reads history the view stays on its lines; it must not drift past the limit.
@@ -772,11 +823,24 @@ void TerminalItem::pasteClipboard() {
 // ---- painting ---------------------------------------------------------------
 
 void TerminalItem::paint(QPainter* p) {
+	int viewTop = 0;
+	int shift = 0;
+	bool showMatches = false;
 	{
 		const auto lock = this->lockTerminal();
 		ghostty_render_state_begin_update(this->mRender, this->mTerm);
+		if (!this->mMatches.empty() && !this->altScreen() && this->searchShift(&shift)) {
+			viewTop = static_cast<int>(this->scrollbar().offset);
+			showMatches = true;
+		}
 	}
 	ghostty_render_state_end_update(this->mRender);
+	// First match that ends on or after a screen row; mMatches is ordered and does not overlap.
+	auto firstMatchFrom = [this, shift](int y) {
+		return std::lower_bound(this->mMatches.begin(), this->mMatches.end(), y, [shift](const SearchMatch& m, int row) {
+			return m.endY + shift < row;
+		});
+	};
 
 	auto colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
 	ghostty_render_state_get(this->mRender, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
@@ -802,6 +866,7 @@ void TerminalItem::paint(QPainter* p) {
 		QColor bg;
 		GhosttyStyle style {};
 		int width = 1;
+		bool selected = false;
 	};
 	std::vector<Cell> row(static_cast<size_t>(this->mCols));
 	Cell cursorCell;
@@ -830,7 +895,8 @@ void TerminalItem::paint(QPainter* p) {
 			cell.bg = ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &rgb) == GHOSTTY_SUCCESS ? fromRgb(rgb) : defaultBg;
 			if (cell.style.flags & GHOSTTY_STYLE_FLAG_INVERSE) std::swap(cell.fg, cell.bg);
 			if (cell.style.flags & GHOSTTY_STYLE_FLAG_FAINT) cell.fg = mix(cell.bg, cell.fg, 0.6);
-			if (hasSelection && c >= rowSelection.start_x && c <= rowSelection.end_x) {
+			cell.selected = hasSelection && c >= rowSelection.start_x && c <= rowSelection.end_x;
+			if (cell.selected) {
 				cell.bg = this->mSelectionColor;
 				cell.fg = this->mSelectionText;
 			}
@@ -846,7 +912,23 @@ void TerminalItem::paint(QPainter* p) {
 				}
 			}
 		}
-		for (; c < this->mCols; c++) row[static_cast<size_t>(c)] = Cell {{}, defaultFg, defaultBg, {}, 1};
+		for (; c < this->mCols; c++) row[static_cast<size_t>(c)] = Cell {{}, defaultFg, defaultBg, {}, 1, false};
+
+		// search matches; a selection stays on top
+		if (showMatches) {
+			const int sy = viewTop + r;
+			for (auto it = firstMatchFrom(sy); it != this->mMatches.end() && it->startY + shift <= sy; ++it) {
+				const bool current = it - this->mMatches.begin() == this->mCurrentMatch;
+				const int from = it->startY + shift == sy ? it->startX : 0;
+				const int to = it->endY + shift == sy ? std::min(it->endX, this->mCols - 1) : this->mCols - 1;
+				for (int x = from; x <= to; x++) {
+					auto& cell = row[static_cast<size_t>(x)];
+					if (cell.selected) continue;
+					cell.bg = current ? this->mCurrentMatchColor : this->mMatchColor;
+					cell.fg = current ? this->mCurrentMatchText : this->mMatchText;
+				}
+			}
+		}
 
 		if (cursor.viewport_has_value && cursor.viewport_y == r && cursor.viewport_x < this->mCols) {
 			cursorCell = row[cursor.viewport_x];
@@ -1261,4 +1343,195 @@ void TerminalItem::wheelEvent(QWheelEvent* e) {
 		emit this->scrolledByUser();
 	}
 	e->accept();
+}
+
+// ---- search -----------------------------------------------------------------------
+
+int TerminalItem::searchCurrent() const {
+	return this->mCurrentMatch < 0 ? 0 : static_cast<int>(this->mMatches.size()) - this->mCurrentMatch;
+}
+
+int TerminalItem::viewportBottomRow() const {
+	const auto lock = this->lockTerminal();
+	return static_cast<int>(this->scrollbar().offset) + this->mRows - 1;
+}
+
+bool TerminalItem::searchShift(int* out) const {
+	const auto lock = this->lockTerminal();
+	GhosttyPointCoordinate p {};
+	if (!this->mSearchAnchor || ghostty_tracked_grid_ref_point(this->mSearchAnchor, GHOSTTY_POINT_TAG_SCREEN, &p) != GHOSTTY_SUCCESS) {
+		return false;
+	}
+	*out = static_cast<int>(p.y) - this->mSearchAnchorY;
+	return true;
+}
+
+// History and screen as one text: a line the terminal wrapped is joined with the next, every
+// other line ends in '\n'. Rows past scrollbackLines are left out, the view never shows them.
+void TerminalItem::readSearchText() {
+	const auto lock = this->lockTerminal();
+	const uint64_t generation = this->mGeneration.load();
+	if (generation == this->mSearchTextGeneration) return;
+	this->mSearchTextGeneration = generation;
+	this->mSearchText.clear();
+	this->mSearchCells.clear();
+
+	const int total = static_cast<int>(this->scrollbar().total);
+	const int first = this->historyRows() - this->scrollbackCount();
+	for (int y = first; y < total; y++) {
+		qsizetype contentEnd = this->mSearchText.size();
+		bool wraps = false;
+		for (int x = 0; x < this->mCols; x++) {
+			GhosttyGridRef ref {};
+			if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, x, y), &ref) != GHOSTTY_SUCCESS) break;
+			if (x == 0) {
+				GhosttyRow row = 0;
+				if (ghostty_grid_ref_row(&ref, &row) == GHOSTTY_SUCCESS) ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wraps);
+			}
+			GhosttyCell cell = 0;
+			ghostty_grid_ref_cell(&ref, &cell);
+			GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+			if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) continue;
+			const TextCell at {y, static_cast<uint16_t>(x), static_cast<uint16_t>(wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : 1)};
+
+			uint32_t codepoints[16];
+			size_t count = 0;
+			if (ghostty_grid_ref_graphemes(&ref, codepoints, 16, &count) == GHOSTTY_SUCCESS && count > 0) {
+				const auto text = QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(std::min<size_t>(count, 16)));
+				for (const QChar ch: text) {
+					this->mSearchText += ch;
+					this->mSearchCells.push_back(at);
+				}
+				contentEnd = this->mSearchText.size();
+			} else {
+				this->mSearchText += QLatin1Char(' ');
+				this->mSearchCells.push_back(at);
+			}
+		}
+		if (!wraps) {
+			this->mSearchText.truncate(contentEnd);
+			this->mSearchCells.resize(static_cast<size_t>(contentEnd));
+			this->mSearchText += QLatin1Char('\n');
+			this->mSearchCells.push_back({y, static_cast<uint16_t>(this->mCols), 1});
+		}
+	}
+
+	// The bottom row tells later how far everything moved when old history is dropped.
+	const auto bottom = point(GHOSTTY_POINT_TAG_SCREEN, 0, std::max(0, total - 1));
+	if (this->mSearchAnchor) ghostty_tracked_grid_ref_set(this->mSearchAnchor, this->mTerm, bottom);
+	else ghostty_terminal_grid_ref_track(this->mTerm, bottom, &this->mSearchAnchor);
+	this->mSearchAnchorY = std::max(0, total - 1);
+}
+
+void TerminalItem::runSearch(bool keep) {
+	this->mSearchRefresh.stop();
+	// The match to stay on, or the bottom of the view, in rows as they are now.
+	int targetY = this->viewportBottomRow();
+	int targetX = INT_MAX;
+	{
+		const auto lock = this->lockTerminal();
+		int shift = 0;
+		if (keep && this->mCurrentMatch >= 0 && this->searchShift(&shift)) {
+			targetY = this->mMatches[static_cast<size_t>(this->mCurrentMatch)].startY + shift;
+			targetX = this->mMatches[static_cast<size_t>(this->mCurrentMatch)].startX;
+		}
+		this->readSearchText();
+	}
+	this->mMatches.clear();
+	this->mCurrentMatch = -1;
+	this->mSearchInvalid = false;
+
+	QString pattern = this->mSearchRegex ? this->mSearchQuery : QRegularExpression::escape(this->mSearchQuery);
+	if (this->mSearchWord) pattern = QStringLiteral("(?<!\\w)(?:%1)(?!\\w)").arg(pattern);
+	auto options = QRegularExpression::UseUnicodePropertiesOption | QRegularExpression::MultilineOption;
+	if (!this->mSearchCase) options |= QRegularExpression::CaseInsensitiveOption;
+	const QRegularExpression re(pattern, options);
+
+	if (!re.isValid()) {
+		this->mSearchInvalid = true;
+	} else {
+		auto it = re.globalMatch(this->mSearchText);
+		while (it.hasNext() && this->mMatches.size() < MaxMatches) {
+			const auto m = it.next();
+			if (m.capturedLength() == 0) continue;
+			const auto& a = this->mSearchCells[static_cast<size_t>(m.capturedStart())];
+			const auto& b = this->mSearchCells[static_cast<size_t>(m.capturedEnd() - 1)];
+			this->mMatches.push_back({a.y, a.x, b.y, b.x + b.width - 1});
+		}
+	}
+
+	if (!this->mMatches.empty()) {
+		// The last match that starts at or before the target; none above it: the newest.
+		const auto it = std::upper_bound(this->mMatches.begin(), this->mMatches.end(), std::pair(targetY, targetX),
+		    [](const std::pair<int, int>& t, const SearchMatch& m) { return t < std::pair(m.startY, m.startX); });
+		this->mCurrentMatch = it == this->mMatches.begin() ? static_cast<int>(this->mMatches.size()) - 1
+		                                                   : static_cast<int>(it - this->mMatches.begin()) - 1;
+	}
+	emit this->searchChanged();
+	this->update();
+}
+
+void TerminalItem::search(const QString& text, bool caseSensitive, bool wholeWord, bool regex) {
+	if (text.isEmpty() || this->altScreen()) {
+		this->endSearch();
+		return;
+	}
+	const bool fresh = this->mSearchQuery.isEmpty();
+	this->mSearchQuery = text;
+	this->mSearchCase = caseSensitive;
+	this->mSearchWord = wholeWord;
+	this->mSearchRegex = regex;
+	this->runSearch(!fresh);
+	if (this->mCurrentMatch >= 0) this->scrollToMatch(this->mMatches[static_cast<size_t>(this->mCurrentMatch)]);
+}
+
+void TerminalItem::selectMatch(int index, bool scroll) {
+	this->mCurrentMatch = index;
+	if (scroll) this->scrollToMatch(this->mMatches[static_cast<size_t>(index)]);
+	emit this->searchChanged();
+	this->update();
+}
+
+void TerminalItem::findNext() {
+	if (this->mSearchQuery.isEmpty()) return;
+	if (this->mSearchRefresh.isActive()) this->runSearch(true);
+	if (this->mMatches.empty()) return;
+	const int count = static_cast<int>(this->mMatches.size());
+	this->selectMatch(this->mCurrentMatch <= 0 ? count - 1 : this->mCurrentMatch - 1, true);
+}
+
+void TerminalItem::findPrevious() {
+	if (this->mSearchQuery.isEmpty()) return;
+	if (this->mSearchRefresh.isActive()) this->runSearch(true);
+	if (this->mMatches.empty()) return;
+	const int count = static_cast<int>(this->mMatches.size());
+	this->selectMatch(this->mCurrentMatch < 0 || this->mCurrentMatch >= count - 1 ? 0 : this->mCurrentMatch + 1, true);
+}
+
+void TerminalItem::endSearch() {
+	this->mSearchRefresh.stop();
+	if (this->mSearchQuery.isEmpty() && this->mMatches.empty() && !this->mSearchInvalid) return;
+	this->mSearchQuery.clear();
+	this->mMatches.clear();
+	this->mCurrentMatch = -1;
+	this->mSearchInvalid = false;
+	this->mSearchText.clear();
+	this->mSearchCells = {};
+	this->mSearchTextGeneration = UINT64_MAX;
+	emit this->searchChanged();
+	this->update();
+}
+
+// Scrolls a match into the middle of the view, unless it is in view already.
+void TerminalItem::scrollToMatch(const SearchMatch& match) {
+	const auto lock = this->lockTerminal();
+	int shift = 0;
+	if (!this->searchShift(&shift)) return;
+	const int start = match.startY + shift;
+	const int end = match.endY + shift;
+	const int top = static_cast<int>(this->scrollbar().offset);
+	if (start >= top && end < top + this->mRows) return;
+	this->setScrollOffset(this->historyRows() - (start - this->mRows / 2));
+	emit this->scrolledByUser();
 }

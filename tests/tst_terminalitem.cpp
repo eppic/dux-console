@@ -446,6 +446,127 @@ private slots:
 		QCOMPARE(img.pixelColor(rgb).name(), QColor::fromRgb(10, 20, 30).name());
 	}
 
+	// ---- search ----
+
+	static std::unique_ptr<TestItem> fruit() {
+		auto t = make("printf 'apple 1\\nbanana\\napple 2\\nApple 3\\npineapple\\n'; sleep 5");
+		[&] { QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("pineapple"), 3000); }();
+		return t;
+	}
+
+	void searchStartsAtTheNewestAndStepsUpward() {
+		auto t = fruit();
+		QSignalSpy changed(t.get(), &TerminalItem::searchChanged);
+		t->search("apple", false, false, false);
+		QCOMPARE(t->searchMatchCount(), 4);
+		QCOMPARE(t->searchCurrent(), 1); // "pineapple", the newest
+		QVERIFY(!changed.isEmpty());
+		t->findNext();
+		QCOMPARE(t->searchCurrent(), 2); // "Apple 3", one line up
+		t->findNext();
+		t->findNext();
+		QCOMPARE(t->searchCurrent(), 4); // the oldest
+		t->findNext();
+		QCOMPARE(t->searchCurrent(), 1); // wraps around to the newest
+		t->findPrevious();
+		QCOMPARE(t->searchCurrent(), 4); // and back
+		t->endSearch();
+		QCOMPARE(t->searchMatchCount(), 0);
+		QCOMPARE(t->searchCurrent(), 0);
+	}
+
+	void searchOptions() {
+		auto t = fruit();
+		t->search("Apple", true, false, false);
+		QCOMPARE(t->searchMatchCount(), 1); // case sensitive
+		t->search("apple", false, true, false);
+		QCOMPARE(t->searchMatchCount(), 3); // whole word: not inside "pineapple"
+		t->search("app", false, true, false);
+		QCOMPARE(t->searchMatchCount(), 0);
+		t->search("apple [12]", false, false, true);
+		QCOMPARE(t->searchMatchCount(), 2); // regular expression
+		t->search("^apple", false, false, true);
+		QCOMPARE(t->searchMatchCount(), 3); // ^ is the start of each line
+		t->search("apple [12]", false, false, false);
+		QCOMPARE(t->searchMatchCount(), 0); // without regex, [12] is plain text
+		t->search("(", false, false, true);
+		QVERIFY(t->searchInvalid());
+		QCOMPARE(t->searchMatchCount(), 0);
+		t->search("(", false, false, false);
+		QVERIFY(!t->searchInvalid());
+	}
+
+	void searchScrollsToMatchesInHistory() {
+		auto t = make("seq 1 100; echo needle; seq 1 200; sleep 5", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("200"), 3000);
+		QCOMPARE(t->scrollOffset(), 0);
+		QSignalSpy scrolled(t.get(), &TerminalItem::scrolledByUser);
+		t->search("needle", false, false, false);
+		QCOMPARE(t->searchMatchCount(), 1);
+		// "needle" is line 100 counted from 0; the view's top line is history minus the offset.
+		const int top = t->scrollbackCount() - t->scrollOffset();
+		QVERIFY2(top <= 100 && 100 < top + t->rows(), qPrintable(QString::number(top)));
+		QVERIFY(!scrolled.isEmpty()); // the scrollbar shows where the view went
+	}
+
+	void searchFindsTextAcrossAWrappedLine() {
+		const QString line = "0123456789abcdefghij0123456789ABCDEFGHIJ0123456789";
+		auto t = make("printf '" + line + "\\n'; sleep 5", 240, 200);
+		QVERIFY(t->columns() < 40);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ABCDEFGHIJ"), 3000);
+		t->search(line.mid(15, 30), false, false, false);
+		QCOMPARE(t->searchMatchCount(), 1);
+	}
+
+	void searchFollowsNewOutput() {
+		auto t = make("printf 'hit\\n'; sleep 0.6; printf 'hit\\n'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("hit"), 3000);
+		t->search("hit", false, false, false);
+		QCOMPARE(t->searchMatchCount(), 1);
+		QTRY_COMPARE_WITH_TIMEOUT(t->searchMatchCount(), 2, 3000);
+	}
+
+	void searchKeepsItsMatchesWhenOldHistoryIsDropped() {
+		auto t = make("echo needle; seq 1 30; sleep 0.6; seq 1 100; sleep 5", 640, 100);
+		t->setScrollbackLines(40);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("30"), 3000);
+		t->search("needle", false, false, false);
+		QCOMPARE(t->searchMatchCount(), 1);
+		// The second batch pushes "needle" out of the 40 lines of history.
+		QTRY_COMPARE_WITH_TIMEOUT(t->searchMatchCount(), 0, 3000);
+	}
+
+	void searchEndsWhenAFullScreenAppStarts() {
+		auto t = make("printf 'hit\\n'; sleep 0.6; printf '\\033[?1049h'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("hit"), 3000);
+		t->search("hit", false, false, false);
+		QCOMPARE(t->searchMatchCount(), 1);
+		QTRY_COMPARE_WITH_TIMEOUT(t->searchMatchCount(), 0, 3000);
+		QVERIFY(t->altScreen());
+		t->search("hit", false, false, false);
+		QCOMPARE(t->searchMatchCount(), 0); // nothing to find there
+	}
+
+	void paintsMatchesAndTheCurrentOne() {
+		auto t = make("printf 'xx\\nxx\\n'; sleep 5");
+		t->setBackground(QColor(0, 0, 0));
+		t->setMatchColor(QColor(200, 0, 0));
+		t->setCurrentMatchColor(QColor(0, 200, 0));
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().count("xx") == 2, 3000);
+		t->search("xx", false, false, false);
+		QCOMPARE(t->searchCurrent(), 1);
+
+		QImage img(t->size().toSize(), QImage::Format_ARGB32);
+		QPainter painter(&img);
+		t->paint(&painter);
+		painter.end();
+
+		auto corner = [&](int col, int row) { return QPoint(int(col * t->cellWidth()) + 1, int(row * t->cellHeight()) + 1); };
+		QCOMPARE(img.pixelColor(corner(0, 0)).name(), QColor(200, 0, 0).name()); // a match
+		QCOMPARE(img.pixelColor(corner(1, 1)).name(), QColor(0, 200, 0).name()); // the current one, the newest
+		QCOMPARE(img.pixelColor(corner(2, 1)).name(), QColor(0, 0, 0).name());   // not a match
+	}
+
 	void environmentIdentifiesTerminal() {
 		auto t = make("echo T=$TERM C=$COLORTERM; sleep 1");
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("T=xterm-256color C=truecolor"), 3000);

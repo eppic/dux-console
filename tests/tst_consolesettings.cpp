@@ -113,6 +113,9 @@ private slots:
 		QCOMPARE(k.at("copy"), QStringList{"Ctrl+Shift+C"});
 		QCOMPARE(k.at("allAction"), QStringList{"Ctrl+Shift+A"});
 		QVERIFY(k.at("clearScreen").isEmpty());
+		QCOMPARE(k.at("find"), QStringList{"Ctrl+Shift+F"});
+		QCOMPARE(k.at("findNext"), QStringList{"F3"});
+		QCOMPARE(k.at("findPrevious"), QStringList{"Shift+F3"});
 
 		ConsoleSettings::Values v;
 		QVERIFY(ConsoleSettings::parse(R"({"keybinds": {"clearScreen": "Ctrl+Shift+K"}})", v));

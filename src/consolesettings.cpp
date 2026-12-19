@@ -72,6 +72,9 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"paste", {"Ctrl+Shift+V"}},
 	    {"allAction", {"Ctrl+Shift+A"}}, // copy all or select all, see the allAction setting
 	    {"clearScreen", {}}, // only from the menu unless bound
+	    {"find", {"Ctrl+Shift+F"}},
+	    {"findNext", {"F3"}},          // next goes up into older output
+	    {"findPrevious", {"Shift+F3"}},
 	};
 	for (int i = 1; i <= 9; i++) m[QStringLiteral("gotoTab%1").arg(i)] = {QStringLiteral("Alt+%1").arg(i)};
 	return m;

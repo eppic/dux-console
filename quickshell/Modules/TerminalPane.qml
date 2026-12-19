@@ -26,8 +26,41 @@ TerminalView {
     selectionColor: DmsColors.terminalSelection
     selectionTextColor: DmsColors.terminalSelectionText
     palette: DmsColors.ansi
+    matchColor: DmsColors.terminalMatch
+    matchTextColor: DmsColors.terminalMatchText
+    currentMatchColor: DmsColors.terminalCurrentMatch
+    currentMatchTextColor: DmsColors.terminalCurrentMatchText
+
+    // Opens the find bar with the selection as the query, if it is a single line.
+    function openFind() {
+        const selection = hasSelection() ? selectedText() : "";
+        findBar.open(selection.indexOf("\n") < 0 && selection.length <= 200 ? selection : "");
+    }
+
+    // Back to where the keyboard was in this tab: the find field or the terminal.
+    function restoreFocus() {
+        if (findBar.opened && findBar.fieldFocused)
+            findBar.focusField();
+        else
+            forceActiveFocus();
+    }
+
+    // F3 and Shift+F3: the next (older) or previous (newer) match; they open the bar when it is closed.
+    function stepFind(older) {
+        if (!findBar.opened)
+            openFind();
+        else if (older)
+            findNext();
+        else
+            findPrevious();
+    }
 
     TerminalScrollbar {
+        terminal: pane
+    }
+
+    FindBar {
+        id: findBar
         terminal: pane
     }
 }

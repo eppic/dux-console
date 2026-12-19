@@ -49,6 +49,12 @@ Singleton {
     readonly property color terminalCursor: role("primary", "#7ad6ee")
     readonly property color terminalSelection: role("primary_container", "#4eadc3")
     readonly property color terminalSelectionText: role("on_primary_container", terminalForeground)
+    // Search matches in tertiary, apart from the selection: the current one in full, the others
+    // as a tint over the background, so the current one is easy to spot.
+    readonly property color terminalCurrentMatch: role("tertiary_container", "#633b48")
+    readonly property color terminalCurrentMatchText: role("on_tertiary_container", "#ffd8e4")
+    readonly property color terminalMatch: Qt.tint(terminalBackground, Qt.alpha(terminalCurrentMatch, 0.35))
+    readonly property color terminalMatchText: terminalForeground
     // 16 ANSI colors from dank16
     readonly property var ansi: {
         const d16 = data.dank16 ?? ({});

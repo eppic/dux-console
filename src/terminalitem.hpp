@@ -9,6 +9,7 @@
 #include <QSet>
 #include <atomic>
 #include <mutex>
+#include <vector>
 #include <ghostty/vt.h>
 
 #include "pty.hpp"
@@ -31,6 +32,10 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QColor selectionColor READ selectionColor WRITE setSelectionColor NOTIFY colorsChanged)
 	Q_PROPERTY(QColor selectionTextColor READ selectionTextColor WRITE setSelectionTextColor NOTIFY colorsChanged)
 	Q_PROPERTY(QVariantList palette READ palette WRITE setPalette NOTIFY colorsChanged)
+	Q_PROPERTY(QColor matchColor READ matchColor WRITE setMatchColor NOTIFY colorsChanged)
+	Q_PROPERTY(QColor matchTextColor READ matchTextColor WRITE setMatchTextColor NOTIFY colorsChanged)
+	Q_PROPERTY(QColor currentMatchColor READ currentMatchColor WRITE setCurrentMatchColor NOTIFY colorsChanged)
+	Q_PROPERTY(QColor currentMatchTextColor READ currentMatchTextColor WRITE setCurrentMatchTextColor NOTIFY colorsChanged)
 	Q_PROPERTY(QString command READ command WRITE setCommand NOTIFY commandChanged)
 	Q_PROPERTY(QString workingDirectory READ workingDirectory WRITE setWorkingDirectory NOTIFY commandChanged)
 	Q_PROPERTY(QString title READ title NOTIFY titleChanged)
@@ -44,6 +49,11 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(int scrollbackCount READ scrollbackCount NOTIFY scrollChanged)
 	Q_PROPERTY(int scrollOffset READ scrollOffset WRITE setScrollOffset NOTIFY scrollChanged)
 	Q_PROPERTY(bool altScreen READ altScreen NOTIFY scrollChanged)
+	// Search: matches in history and screen, and which one is current, counted from the newest (1)
+	// up; 0 while none is. searchInvalid: the regular expression does not compile.
+	Q_PROPERTY(int searchMatchCount READ searchMatchCount NOTIFY searchChanged)
+	Q_PROPERTY(int searchCurrent READ searchCurrent NOTIFY searchChanged)
+	Q_PROPERTY(bool searchInvalid READ searchInvalid NOTIFY searchChanged)
 
 public:
 	explicit TerminalItem(QQuickItem* parent = nullptr);
@@ -86,6 +96,17 @@ public:
 	void setSelectionTextColor(const QColor& v);
 	[[nodiscard]] QVariantList palette() const { return this->mPaletteVar; }
 	void setPalette(const QVariantList& v);
+	[[nodiscard]] QColor matchColor() const { return this->mMatchColor; }
+	void setMatchColor(const QColor& v);
+	[[nodiscard]] QColor matchTextColor() const { return this->mMatchText; }
+	void setMatchTextColor(const QColor& v);
+	[[nodiscard]] QColor currentMatchColor() const { return this->mCurrentMatchColor; }
+	void setCurrentMatchColor(const QColor& v);
+	[[nodiscard]] QColor currentMatchTextColor() const { return this->mCurrentMatchText; }
+	void setCurrentMatchTextColor(const QColor& v);
+	[[nodiscard]] int searchMatchCount() const { return static_cast<int>(this->mMatches.size()); }
+	[[nodiscard]] int searchCurrent() const;
+	[[nodiscard]] bool searchInvalid() const { return this->mSearchInvalid; }
 	[[nodiscard]] QString command() const { return this->mCommand; }
 	void setCommand(const QString& v);
 	[[nodiscard]] QString workingDirectory() const { return this->mWorkingDirectory; }
@@ -111,6 +132,13 @@ public:
 	Q_INVOKABLE void clearScreen();
 	// Start the shell now instead of when the item first gets a usable size.
 	Q_INVOKABLE void start();
+	// Marks every match of `text` and makes the one nearest above the bottom of the view current.
+	// An empty text ends the search. Nothing is found while a full-screen app shows.
+	Q_INVOKABLE void search(const QString& text, bool caseSensitive, bool wholeWord, bool regex);
+	// Next goes up into older output, previous down to newer; both wrap around.
+	Q_INVOKABLE void findNext();
+	Q_INVOKABLE void findPrevious();
+	Q_INVOKABLE void endSearch();
 
 signals:
 	void fontChanged();
@@ -124,6 +152,7 @@ signals:
 	void runningChanged();
 	void gridChanged();
 	void scrollChanged();
+	void searchChanged();
 	// The user scrolled with the wheel or the keyboard (not new output).
 	void scrolledByUser();
 	// Right click (Shift+right click while an app takes the mouse), in item coordinates.
@@ -190,6 +219,32 @@ private:
 	void sendMouse(GhosttyMouseAction action, GhosttyMouseButton button, const QPointF& pos, Qt::KeyboardModifiers mods);
 	void pasteText(QString text);
 
+	// A match in screen coordinates (rows counted from the oldest line the terminal holds);
+	// the end is inclusive.
+	struct SearchMatch {
+		int startY = 0;
+		int startX = 0;
+		int endY = 0;
+		int endX = 0;
+	};
+	// Where each UTF-16 unit of the search text sits on the screen.
+	struct TextCell {
+		int y = 0;
+		uint16_t x = 0;
+		uint16_t width = 1;
+	};
+	// Reads history and screen into mSearchText unless nothing changed since the last read.
+	void readSearchText();
+	// Finds the matches again. The current match stays if `keep` and it is still there; else
+	// the nearest one above it, or above the bottom of the view, becomes current.
+	void runSearch(bool keep);
+	void selectMatch(int index, bool scroll);
+	void scrollToMatch(const SearchMatch& match);
+	// How far the rows moved since the matches were found (old history dropped); false if unknown.
+	[[nodiscard]] bool searchShift(int* out) const;
+	[[nodiscard]] int viewportBottomRow() const;
+	void terminalChanged();
+
 	Pty mPty;
 	mutable std::recursive_mutex mTermLock;
 	std::atomic<bool> mOutputPending = false;
@@ -226,6 +281,26 @@ private:
 	QColor mSelectionColor {0x4e, 0xad, 0xc3};
 	QColor mSelectionText {0xeb, 0xee, 0xf0};
 	QVariantList mPaletteVar;
+	QColor mMatchColor {0x63, 0x3b, 0x48};
+	QColor mMatchText {0xff, 0xd8, 0xe4};
+	QColor mCurrentMatchColor {0xef, 0xb8, 0xc8};
+	QColor mCurrentMatchText {0x4a, 0x25, 0x32};
+
+	// Bumped on every change to the terminal's content.
+	std::atomic<uint64_t> mGeneration = 0;
+	QString mSearchQuery;
+	bool mSearchCase = false;
+	bool mSearchWord = false;
+	bool mSearchRegex = false;
+	bool mSearchInvalid = false;
+	std::vector<SearchMatch> mMatches; // oldest first
+	int mCurrentMatch = -1;            // index into mMatches
+	QString mSearchText;
+	std::vector<TextCell> mSearchCells;
+	uint64_t mSearchTextGeneration = UINT64_MAX;
+	GhosttyTrackedGridRef mSearchAnchor = nullptr; // the bottom row when the text was read
+	int mSearchAnchorY = 0;
+	QTimer mSearchRefresh;
 
 	QString mCommand;
 	QString mWorkingDirectory;

@@ -63,7 +63,7 @@ FloatingWindow {
     function focusTerminal() {
         Qt.callLater(() => {
             if (!renameDialog.opened)
-                currentPane?.forceActiveFocus();
+                currentPane?.restoreFocus();
         });
     }
 
@@ -424,6 +424,17 @@ FloatingWindow {
             }
         }
 
+        DMenuItem {
+            iconName: "search"
+            text: I18n.tr("Find…", "terminal menu item, opens the find bar")
+            shortcutText: window.hint("find")
+            enabled: !(window.currentPane?.altScreen ?? false)
+            onClicked: {
+                terminalMenu.close();
+                window.currentPane?.openFind();
+            }
+        }
+
         DMenuDivider {}
 
         DMenuItem {
@@ -496,6 +507,21 @@ FloatingWindow {
     Shortcut {
         sequences: AppSettings.keybinds.clearScreen ?? []
         onActivated: window.currentPane?.clearScreen()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.find ?? []
+        onActivated: window.currentPane?.openFind()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.findNext ?? []
+        onActivated: window.currentPane?.stepFind(true)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.findPrevious ?? []
+        onActivated: window.currentPane?.stepFind(false)
     }
 
     Instantiator {
