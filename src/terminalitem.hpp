@@ -97,6 +97,10 @@ public:
 	Q_INVOKABLE void copySelection();
 	Q_INVOKABLE void pasteClipboard();
 	Q_INVOKABLE void sendText(const QString& text);
+	Q_INVOKABLE bool hasSelection() const { return this->mHasSelection; }
+	Q_INVOKABLE void selectAll();
+	// Empties the history and the screen, keeping the prompt (see the definition).
+	Q_INVOKABLE void clearScreen();
 	// Start the shell now instead of when the item first gets a usable size.
 	Q_INVOKABLE void start();
 
@@ -114,6 +118,8 @@ signals:
 	void scrollChanged();
 	// The user scrolled with the wheel or the keyboard (not new output).
 	void scrolledByUser();
+	// Right click (Shift+right click while an app takes the mouse), in item coordinates.
+	void contextMenuRequested(qreal x, qreal y);
 	void exited(int exitCode);
 	void bell();
 

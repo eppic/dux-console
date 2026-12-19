@@ -32,6 +32,9 @@ public:
 
 	[[nodiscard]] bool running() const { return this->mPid > 0; }
 	[[nodiscard]] pid_t pid() const { return this->mPid; }
+	// True when the started program owns the terminal and has nothing running in the
+	// foreground: for a shell, that means it sits at its prompt.
+	[[nodiscard]] bool idleInForeground() const;
 
 signals:
 	void data(const QByteArray& bytes);

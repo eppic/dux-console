@@ -1,3 +1,4 @@
+#include <QMouseEvent>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -107,6 +108,63 @@ private slots:
 		auto t = make("seq 1 100; printf '\\033[?1049h'; sleep 2", 640, 100);
 		QTRY_VERIFY_WITH_TIMEOUT(t->altScreen(), 3000);
 		QCOMPARE(t->scrollOffset(), 0);
+	}
+
+	void selectAllCoversHistoryAndScreen() {
+		auto t = make("seq 1 60; sleep 3", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("60"), 3000);
+		QVERIFY(!t->hasSelection());
+		t->selectAll();
+		QVERIFY(t->hasSelection());
+		const auto text = t->selectedText();
+		QVERIFY(text.startsWith("1\n2\n3\n"));
+		QVERIFY(text.endsWith("59\n60")); // no blank rows after the last output
+	}
+
+	void rightClickAsksForMenu() {
+		auto t = make("sleep 2");
+		QSignalSpy spy(t.get(), &TerminalItem::contextMenuRequested);
+		QMouseEvent press(QEvent::MouseButtonPress, QPointF(30, 40), QPointF(30, 40), Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(t.get(), &press);
+		QCOMPARE(spy.count(), 1);
+		QCOMPARE(spy.first().at(0).toReal(), 30.0);
+		QCOMPARE(spy.first().at(1).toReal(), 40.0);
+	}
+
+	void clearKeepsTheCursorLineOfARunningProgram() {
+		auto t = make("seq 1 100; printf 'keep me'; sleep 3", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("keep me"), 3000);
+		QVERIFY(t->scrollbackCount() > 0);
+		t->clearScreen();
+		QCOMPARE(t->scrollbackCount(), 0);
+		QCOMPARE(t->screenText().trimmed(), QString("keep me"));
+		QVERIFY(t->screenText().startsWith("keep me")); // moved to the top
+	}
+
+	void clearLetsAShellAtItsPromptRedraw() {
+		auto t = make("exec bash --norc --noprofile -i", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("$"), 3000);
+		t->sendText("seq 1 100\r");
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollbackCount() > 50, 3000);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().trimmed().endsWith("$"), 3000); // back at the prompt
+		t->sendText("partial");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("partial"), 3000);
+
+		t->clearScreen();
+		QCOMPARE(t->scrollbackCount(), 0);
+		// bash clears and redraws its prompt with the typed text, and nothing else.
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().trimmed().endsWith("$ partial") && !t->screenText().contains("100"), 3000);
+		QVERIFY(!t->screenText().contains("^L"));
+	}
+
+	void clearLeavesFullScreenAppsAlone() {
+		auto t = make("seq 1 100; printf '\\033[?1049hfull'; sleep 2", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->altScreen(), 3000);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("full"), 3000);
+		const int history = t->scrollbackCount();
+		t->clearScreen();
+		QCOMPARE(t->scrollbackCount(), history);
+		QVERIFY(t->screenText().contains("full"));
 	}
 
 	void reportsShellWorkingDirectory() {

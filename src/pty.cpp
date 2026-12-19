@@ -7,6 +7,9 @@
 #include <string>
 #include <vector>
 
+#include <QDir>
+#include <QFile>
+
 #include <fcntl.h>
 #include <pty.h>
 #include <sys/ioctl.h>
@@ -186,4 +189,19 @@ void Pty::reap() {
 
 void Pty::hangup() {
 	if (this->mPid > 0) ::kill(this->mPid, SIGHUP);
+}
+
+bool Pty::idleInForeground() const {
+	if (this->mFd < 0 || this->mPid <= 0) return false;
+	if (tcgetpgrp(this->mFd) != this->mPid) return false;
+	// A shell without job control runs its commands in its own process group.
+	const auto tasks = QDir(QStringLiteral("/proc/%1/task").arg(this->mPid)).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+	for (const auto& task: tasks) {
+		QFile children(QStringLiteral("/proc/%1/task/%2/children").arg(this->mPid).arg(task));
+		if (!children.open(QIODevice::ReadOnly)) continue;
+		for (const auto& child: QString::fromLatin1(children.readAll()).split(' ', Qt::SkipEmptyParts)) {
+			if (getpgid(child.toInt()) == this->mPid) return false;
+		}
+	}
+	return true;
 }

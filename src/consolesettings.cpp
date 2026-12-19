@@ -70,6 +70,8 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"previousTab", {"Ctrl+Shift+Tab", "Ctrl+Shift+PgUp"}},
 	    {"copy", {"Ctrl+Shift+C"}},
 	    {"paste", {"Ctrl+Shift+V"}},
+	    {"selectAll", {"Ctrl+Shift+A"}},
+	    {"clearScreen", {}}, // only from the menu unless bound
 	};
 	for (int i = 1; i <= 9; i++) m[QStringLiteral("gotoTab%1").arg(i)] = {QStringLiteral("Alt+%1").arg(i)};
 	return m;

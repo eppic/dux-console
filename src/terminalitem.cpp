@@ -795,6 +795,47 @@ QString TerminalItem::currentDirectory() const {
 	return QFileInfo(QStringLiteral("/proc/%1/cwd").arg(this->mPty.pid())).symLinkTarget();
 }
 
+void TerminalItem::selectAll() {
+	// From the oldest history line to the last line with text, so no trailing blank rows get copied.
+	qint64 last = this->mSbTotal + this->mRows - 1;
+	while (last > this->mSbTotal && this->lineText(last, 0, this->mCols - 1).isEmpty()) last--;
+	this->mSelAnchor = {this->mSbTotal - static_cast<qint64>(this->mScrollback.size()), 0};
+	this->mSelHead = {last, this->mCols - 1};
+	this->mHasSelection = true;
+	this->mSelecting = false;
+	QGuiApplication::clipboard()->setText(this->selectedText(), QClipboard::Selection);
+	this->update();
+}
+
+// Like Ghostty's clear: history and screen go, the prompt stays. A shell waiting at its
+// prompt gets Ctrl+L and redraws the whole prompt itself; anything else keeps the
+// cursor's line, moved to the top. Full-screen apps own their screen, so nothing happens there.
+void TerminalItem::clearScreen() {
+	if (this->mAltScreen || !this->mVt) return;
+	this->setScrollOffset(0);
+	this->clearSelection();
+
+	static const QStringList shells = {"bash", "zsh", "fish", "nu", "elvish", "xonsh", "ksh", "mksh", "tcsh"};
+	const auto exe = QFileInfo(QFileInfo(QStringLiteral("/proc/%1/exe").arg(this->mPty.pid())).symLinkTarget()).fileName();
+	const bool atPrompt = shells.contains(exe) && this->mPty.idleInForeground();
+
+	if (!atPrompt) {
+		const int row = this->mCursor.row;
+		const int col = this->mCursor.col;
+		QByteArray seq;
+		if (row > 0) seq += "\x1b[" + QByteArray::number(row) + "S"; // cursor line to the top
+		seq += "\x1b[2;1H\x1b[J";                                       // everything below it
+		seq += "\x1b[1;" + QByteArray::number(col + 1) + "H";
+		vterm_input_write(this->mVt, seq.constData(), static_cast<size_t>(seq.size()));
+	}
+
+	this->mScrollback.clear();
+	this->scheduleScrollChanged();
+	this->update();
+
+	if (atPrompt) this->mPty.write(QByteArrayLiteral("\x0c"));
+}
+
 void TerminalItem::copySelection() {
 	const auto text = this->selectedText();
 	if (text.isEmpty()) return;
@@ -843,6 +884,12 @@ void TerminalItem::mousePressEvent(QMouseEvent* e) {
 			this->mPty.write(QString(text).replace('\n', '\r').toUtf8());
 			vterm_keyboard_end_paste(this->mVt);
 		}
+		e->accept();
+		return;
+	}
+
+	if (e->button() == Qt::RightButton) {
+		emit this->contextMenuRequested(e->position().x(), e->position().y());
 		e->accept();
 		return;
 	}

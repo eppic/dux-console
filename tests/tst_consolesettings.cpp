@@ -100,6 +100,12 @@ private slots:
 		QCOMPARE(k.at("gotoTab1"), QStringList{"Alt+1"});
 		QCOMPARE(k.at("gotoTab9"), QStringList{"Alt+9"});
 		QCOMPARE(k.at("copy"), QStringList{"Ctrl+Shift+C"});
+		QCOMPARE(k.at("selectAll"), QStringList{"Ctrl+Shift+A"});
+		QVERIFY(k.at("clearScreen").isEmpty());
+
+		ConsoleSettings::Values v;
+		QVERIFY(ConsoleSettings::parse(R"({"keybinds": {"clearScreen": "Ctrl+Shift+K"}})", v));
+		QCOMPARE(v.keybinds.at("clearScreen"), QStringList{"Ctrl+Shift+K"});
 	}
 
 	void keybindDefaultsAreValidQtSequences() {
