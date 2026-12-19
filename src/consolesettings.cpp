@@ -5,7 +5,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
+#include <QKeySequence>
 #include <QStandardPaths>
 
 namespace {
@@ -26,7 +28,55 @@ bool readInt(const QJsonObject& o, const char* key, int min, int max, int& out) 
 	return true;
 }
 
+// A string or an array of strings; every entry must be a valid key sequence.
+// An empty string or array disables the action.
+bool readKeys(const QJsonValue& v, QStringList& out) {
+	QStringList keys;
+	auto accept = [&](const QString& raw) {
+		const auto text = raw.trimmed();
+		if (text.isEmpty()) return true;
+		const auto seq = QKeySequence::fromString(text);
+		if (seq.isEmpty()) return false;
+		for (int i = 0; i < seq.count(); i++) {
+			if (seq[i].key() == Qt::Key_unknown) return false;
+		}
+		keys << text;
+		return true;
+	};
+
+	if (v.isString()) {
+		if (!accept(v.toString())) return false;
+	} else if (v.isArray()) {
+		for (const auto& e: v.toArray()) {
+			if (!e.isString() || !accept(e.toString())) return false;
+		}
+	} else {
+		return false;
+	}
+	out = keys;
+	return true;
+}
+
 } // namespace
+
+std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
+	std::map<QString, QStringList> m {
+	    {"newTab", {"Ctrl+Shift+T"}},
+	    {"closeTab", {"Ctrl+Shift+W"}},
+	    {"nextTab", {"Ctrl+Tab", "Ctrl+Shift+PageDown"}},
+	    {"previousTab", {"Ctrl+Shift+Tab", "Ctrl+Shift+PageUp"}},
+	    {"copy", {"Ctrl+Shift+C"}},
+	    {"paste", {"Ctrl+Shift+V"}},
+	};
+	for (int i = 1; i <= 9; i++) m[QStringLiteral("gotoTab%1").arg(i)] = {QStringLiteral("Alt+%1").arg(i)};
+	return m;
+}
+
+QVariantMap ConsoleSettings::keybinds() const {
+	QVariantMap out;
+	for (const auto& [action, keys]: this->mValues.keybinds) out.insert(action, keys);
+	return out;
+}
 
 QString ConsoleSettings::defaultPath() {
 	return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
@@ -50,6 +100,19 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out) {
 		if (style == "block" || style == "bar" || style == "underline") v.cursorStyle = style;
 	}
 	if (const auto b = o.value("cursorBlink"); b.isBool()) v.cursorBlink = b.toBool();
+
+	if (QString v2; readString(o, "tabBar", v2)) {
+		if (v2 == "always" || v2 == "multiple" || v2 == "never") v.tabBar = v2;
+	}
+	if (QString v2; readString(o, "newTabDirectory", v2)) {
+		if (v2 == "active" || v2 == "home") v.newTabDirectory = v2;
+	}
+	if (const auto kb = o.value("keybinds"); kb.isObject()) {
+		const auto obj = kb.toObject();
+		for (auto it = v.keybinds.begin(); it != v.keybinds.end(); ++it) {
+			if (obj.contains(it->first)) readKeys(obj.value(it->first), it->second);
+		}
+	}
 
 	readInt(o, "scrollbackLines", 0, 1000000, v.scrollbackLines);
 	readInt(o, "paddingX", 0, 1000, v.paddingX);

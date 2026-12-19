@@ -19,6 +19,10 @@ Singleton {
     readonly property int paddingY: config.paddingY
     readonly property string command: config.command
     readonly property string workingDirectory: config.workingDirectory
+    readonly property string tabBar: config.tabBar
+    readonly property string newTabDirectory: config.newTabDirectory
+    // action name -> list of key sequence strings (empty list = disabled)
+    readonly property var keybinds: config.keybinds
 
     ConsoleSettings {
         id: config

@@ -31,6 +31,7 @@ public:
 	void hangup();
 
 	[[nodiscard]] bool running() const { return this->mPid > 0; }
+	[[nodiscard]] pid_t pid() const { return this->mPid; }
 
 signals:
 	void data(const QByteArray& bytes);

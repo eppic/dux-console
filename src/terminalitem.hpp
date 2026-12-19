@@ -82,6 +82,8 @@ public:
 	// The visible screen as plain text, one line per row. For tests and tooling.
 	Q_INVOKABLE QString screenText() const;
 	Q_INVOKABLE QString selectedText() const;
+	// Working directory of the shell, empty if it is not running.
+	Q_INVOKABLE QString currentDirectory() const;
 	Q_INVOKABLE void copySelection();
 	Q_INVOKABLE void pasteClipboard();
 	Q_INVOKABLE void sendText(const QString& text);

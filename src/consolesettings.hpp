@@ -3,6 +3,9 @@
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QString>
+#include <QStringList>
+#include <QVariantMap>
+#include <map>
 #include <QTimer>
 
 // The app's settings, read from ~/.config/starch-console/settings.json and
@@ -21,6 +24,9 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(int paddingY READ paddingY NOTIFY changed)
 	Q_PROPERTY(QString command READ command NOTIFY changed)
 	Q_PROPERTY(QString workingDirectory READ workingDirectory NOTIFY changed)
+	Q_PROPERTY(QString tabBar READ tabBar NOTIFY changed)
+	Q_PROPERTY(QString newTabDirectory READ newTabDirectory NOTIFY changed)
+	Q_PROPERTY(QVariantMap keybinds READ keybinds NOTIFY changed)
 
 public:
 	struct Values {
@@ -33,11 +39,17 @@ public:
 		int paddingY = 6;
 		QString command;
 		QString workingDirectory;
+		QString tabBar = QStringLiteral("always"); // always | multiple | never
+		QString newTabDirectory = QStringLiteral("active"); // active | home
+		// action -> key sequences; an empty list disables the action
+		std::map<QString, QStringList> keybinds = defaultKeybinds();
 
 		bool operator==(const Values&) const = default;
 	};
 
 	explicit ConsoleSettings(QObject* parent = nullptr);
+
+	[[nodiscard]] static std::map<QString, QStringList> defaultKeybinds();
 
 	[[nodiscard]] static QString defaultPath();
 	// Parses a settings document. Returns false (and leaves `out` untouched) on invalid JSON.
@@ -55,6 +67,9 @@ public:
 	[[nodiscard]] int paddingY() const { return this->mValues.paddingY; }
 	[[nodiscard]] QString command() const { return this->mValues.command; }
 	[[nodiscard]] QString workingDirectory() const { return this->mValues.workingDirectory; }
+	[[nodiscard]] QString tabBar() const { return this->mValues.tabBar; }
+	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
+	[[nodiscard]] QVariantMap keybinds() const;
 
 signals:
 	void changed();

@@ -69,6 +69,18 @@ private slots:
 		QVERIFY(!t->screenText().contains("\n1\n"));
 	}
 
+	void reportsShellWorkingDirectory() {
+		auto t = make("cd /usr && sleep 5");
+		QTRY_COMPARE_WITH_TIMEOUT(t->currentDirectory(), QString("/usr"), 3000);
+	}
+
+	void noDirectoryAfterExit() {
+		auto t = make("exit 0");
+		QSignalSpy spy(t.get(), &TerminalItem::exited);
+		QVERIFY(spy.wait(3000));
+		QVERIFY(t->currentDirectory().isEmpty());
+	}
+
 	void environmentIdentifiesTerminal() {
 		auto t = make("echo T=$TERM C=$COLORTERM; sleep 1");
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("T=xterm-256color C=truecolor"), 3000);

@@ -7,6 +7,7 @@
 #include <QCursor>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -649,8 +650,6 @@ void TerminalItem::keyPressEvent(QKeyEvent* e) {
 	}
 
 	// app shortcuts
-	if (ctrl && shift && key == Qt::Key_C) { this->copySelection(); e->accept(); return; }
-	if (ctrl && shift && key == Qt::Key_V) { this->pasteClipboard(); e->accept(); return; }
 	if (shift && !ctrl && key == Qt::Key_Insert) { this->pasteClipboard(); e->accept(); return; }
 	if (ctrl && !shift && key == Qt::Key_Insert) { this->copySelection(); e->accept(); return; }
 	if (shift && !ctrl && key == Qt::Key_PageUp) { this->setScrollOffset(this->mScrollOffset + this->mRows - 1); e->accept(); return; }
@@ -772,6 +771,11 @@ QString TerminalItem::selectedText() const {
 		lines << this->lineText(l, from, to);
 	}
 	return lines.join('\n');
+}
+
+QString TerminalItem::currentDirectory() const {
+	if (!this->mPty.running()) return {};
+	return QFileInfo(QStringLiteral("/proc/%1/cwd").arg(this->mPty.pid())).symLinkTarget();
 }
 
 void TerminalItem::copySelection() {

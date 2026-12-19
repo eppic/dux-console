@@ -67,6 +67,56 @@ private slots:
 		QCOMPARE(v.scrollbackLines, 10000);
 	}
 
+	void tabDefaultsAndValues() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.tabBar, QString("always"));
+		QCOMPARE(v.newTabDirectory, QString("active"));
+		QVERIFY(ConsoleSettings::parse(R"({"tabBar": "multiple", "newTabDirectory": "home"})", v));
+		QCOMPARE(v.tabBar, QString("multiple"));
+		QCOMPARE(v.newTabDirectory, QString("home"));
+		QVERIFY(ConsoleSettings::parse(R"({"tabBar": "sometimes", "newTabDirectory": 3})", v));
+		QCOMPARE(v.tabBar, QString("always"));
+		QCOMPARE(v.newTabDirectory, QString("active"));
+	}
+
+	void keybindDefaults() {
+		const auto k = ConsoleSettings::defaultKeybinds();
+		QCOMPARE(k.at("newTab"), QStringList{"Ctrl+Shift+T"});
+		QCOMPARE(k.at("closeTab"), QStringList{"Ctrl+Shift+W"});
+		QVERIFY(k.at("nextTab").contains("Ctrl+Tab"));
+		QVERIFY(k.at("previousTab").contains("Ctrl+Shift+PageUp"));
+		QCOMPARE(k.at("gotoTab1"), QStringList{"Alt+1"});
+		QCOMPARE(k.at("gotoTab9"), QStringList{"Alt+9"});
+		QCOMPARE(k.at("copy"), QStringList{"Ctrl+Shift+C"});
+	}
+
+	void keybindOverrides() {
+		ConsoleSettings::Values v;
+		QVERIFY(ConsoleSettings::parse(R"({"keybinds": {
+			"newTab": "Ctrl+T",
+			"closeTab": ["Ctrl+W", "Ctrl+Q"],
+			"nextTab": [],
+			"previousTab": "",
+			"paste": "NotAKey+++",
+			"bogusAction": "Ctrl+B"
+		}})", v));
+		QCOMPARE(v.keybinds.at("newTab"), QStringList{"Ctrl+T"});
+		QCOMPARE(v.keybinds.at("closeTab"), (QStringList{"Ctrl+W", "Ctrl+Q"}));
+		QVERIFY(v.keybinds.at("nextTab").isEmpty());       // disabled
+		QVERIFY(v.keybinds.at("previousTab").isEmpty());   // disabled
+		QCOMPARE(v.keybinds.at("paste"), QStringList{"Ctrl+Shift+V"}); // invalid -> default stays
+		QVERIFY(v.keybinds.find("bogusAction") == v.keybinds.end());
+		QCOMPARE(v.keybinds.at("gotoTab3"), QStringList{"Alt+3"}); // untouched
+	}
+
+	void keybindsReachQml() {
+		ConsoleSettings s;
+		s.load("/nonexistent/settings.json");
+		const auto m = s.keybinds();
+		QCOMPARE(m.value("newTab").toStringList(), QStringList{"Ctrl+Shift+T"});
+		QVERIFY(m.contains("gotoTab5"));
+	}
+
 	void rejectsBrokenJson() {
 		ConsoleSettings::Values v;
 		v.fontSize = 99;
