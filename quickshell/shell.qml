@@ -5,9 +5,14 @@
 //@ pragma AppId io.github.eppic.starch-console
 //@ pragma RenderControl
 
+import QtQuick
 import Quickshell
+import qs.DCommon.Common
 import qs.Modules
+import qs.Services
 
 ShellRoot {
+    Component.onCompleted: Style.theme = DmsColors
+
     MainWindow {}
 }

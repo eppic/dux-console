@@ -1,0 +1,107 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+// Live view of the colors and fonts DankMaterialShell generates.
+// Doubles as the `theme` handed to the shared Dux widgets (see shell.qml);
+// anything not set here falls back to the widget library's stock values.
+Singleton {
+    id: root
+
+    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/DankMaterialShell"
+
+    // ---- raw data -------------------------------------------------------
+    property var data: ({})
+    property var typography: ({})
+
+    readonly property bool dark: (data.mode ?? "dark") !== "light"
+    readonly property string modeKey: dark ? "dark" : "light"
+    readonly property var roles: (data.colors ?? {})[modeKey] ?? ({})
+
+    function role(name, fallback) {
+        return roles[name] ?? fallback;
+    }
+
+    // ---- terminal colors ------------------------------------------------
+    readonly property color terminalBackground: role("background", dark ? "#0a0f10" : "#f3f7f8")
+    readonly property color terminalForeground: role("on_background", dark ? "#ebeef0" : "#202323")
+    readonly property color terminalCursor: role("primary", "#7ad6ee")
+    readonly property color terminalSelection: role("primary_container", "#4eadc3")
+    readonly property color terminalSelectionText: role("on_primary_container", terminalForeground)
+    // 16 ANSI colors from dank16
+    readonly property var ansi: {
+        const d16 = data.dank16 ?? ({});
+        const out = [];
+        for (let i = 0; i < 16; i++) {
+            const c = d16["color" + i];
+            out.push(c ? (c[modeKey] ?? c["default"]) : root._fallback[i]);
+        }
+        return out;
+    }
+
+    // ---- fonts ----------------------------------------------------------
+    readonly property string monoFontFamily: typography.monoFontFamily ?? "monospace"
+    readonly property string fontFamily: typography.fontFamily ?? ""
+    readonly property real fontScale: typography.fontScale ?? 1
+
+    // ---- theme for the shared widgets (Style.theme) ---------------------
+    // Note: no on<Role> properties here. QML parses those as signal handlers, so
+    // they read back as black. Style derives them from surfaceText, primaryText, ...
+    readonly property color surface: role("surface", "#141218")
+    readonly property color background: role("background", "#141218")
+    readonly property color surfaceText: role("on_surface", "#e6e0e9")
+    readonly property color surfaceVariant: role("surface_variant", "#49454f")
+    readonly property color surfaceVariantText: role("on_surface_variant", "#cac4d0")
+    readonly property color surfaceDim: role("surface_dim", surface)
+    readonly property color surfaceBright: role("surface_bright", surface)
+    readonly property color surfaceContainer: role("surface_container", surface)
+    readonly property color surfaceContainerLow: role("surface_container_low", surface)
+    readonly property color surfaceContainerLowest: role("surface_container_lowest", surface)
+    readonly property color surfaceContainerHigh: role("surface_container_high", surface)
+    readonly property color surfaceContainerHighest: role("surface_container_highest", surface)
+    readonly property color surfaceTint: role("surface_tint", primary)
+    readonly property color primary: role("primary", "#d0bcff")
+    readonly property color primaryText: role("on_primary", "#381e72")
+    readonly property color primaryContainer: role("primary_container", "#4f378b")
+    readonly property color secondary: role("secondary", "#ccc2dc")
+    readonly property color secondaryContainer: role("secondary_container", "#4a4458")
+    readonly property color tertiary: role("tertiary", "#efb8c8")
+    readonly property color tertiaryContainer: role("tertiary_container", "#633b48")
+    readonly property color error: role("error", "#f2b8b5")
+    readonly property color errorContainer: role("error_container", "#8c1d18")
+    readonly property color outline: role("outline", "#938f99")
+    readonly property color outlineVariant: role("outline_variant", "#49454f")
+    readonly property color inverseSurface: role("inverse_surface", "#e6e0e9")
+    readonly property color inverseOnSurface: role("inverse_on_surface", "#322f35")
+    readonly property bool isLightMode: !dark
+    readonly property bool lightSurfaces: !dark
+    readonly property string monoFont: monoFontFamily
+
+    // ---- loading --------------------------------------------------------
+    function parse(text, fallback) {
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            return fallback;
+        }
+    }
+
+    FileView {
+        path: root.cacheDir + "/dms-colors.json"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.data = root.parse(text(), root.data)
+    }
+
+    FileView {
+        path: root.cacheDir + "/dms-typography.json"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.typography = root.parse(text(), root.typography)
+    }
+
+    // Plain xterm-ish palette, only used when dank16 is missing.
+    readonly property var _fallback: ["#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5", "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff"]
+}
