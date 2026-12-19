@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQml
 import Quickshell
-import Starch.Console
 import qs.DCommon.Common
 import qs.DCommon.Widgets
 import qs.Services
@@ -10,57 +10,222 @@ import qs.Services
 FloatingWindow {
     id: window
 
-    title: terminal.title !== "" ? terminal.title : "Console"
+    property int nextTabId: 1
+    property int currentIndex: 0
+
+    readonly property bool showTabs: AppSettings.tabBar === "always" || (AppSettings.tabBar === "multiple" && tabs.count > 1)
+    readonly property var currentPane: panes.itemAt(currentIndex)
+    readonly property string currentTitle: tabs.get(currentIndex)?.title ?? ""
+
+    function addTab(cwd) {
+        tabs.append({
+            "tabId": nextTabId++,
+            "title": "",
+            "cwd": cwd
+        });
+        selectTab(tabs.count - 1);
+    }
+
+    // A new tab starts where the active one is, unless configured otherwise.
+    function newTab() {
+        const cwd = AppSettings.newTabDirectory === "active" ? (currentPane?.currentDirectory() ?? "") : "";
+        addTab(cwd);
+    }
+
+    function indexOfTab(id) {
+        for (let i = 0; i < tabs.count; i++) {
+            if (tabs.get(i).tabId === id)
+                return i;
+        }
+        return -1;
+    }
+
+    function selectTab(index) {
+        if (tabs.count === 0)
+            return;
+        currentIndex = Math.max(0, Math.min(tabs.count - 1, index));
+        Qt.callLater(() => currentPane?.forceActiveFocus());
+    }
+
+    function stepTab(delta) {
+        selectTab((currentIndex + delta + tabs.count) % tabs.count);
+    }
+
+    function closeTab(index) {
+        if (index < 0 || index >= tabs.count)
+            return;
+        tabs.remove(index);
+        if (tabs.count === 0) {
+            Qt.quit();
+            return;
+        }
+        selectTab(index < currentIndex ? currentIndex - 1 : Math.min(currentIndex, tabs.count - 1));
+    }
+
+    function moveTab(from, to) {
+        const id = tabs.get(currentIndex).tabId;
+        tabs.move(from, to, 1);
+        selectTab(indexOfTab(id));
+    }
+
+    title: currentTitle !== "" ? currentTitle : "Console"
     implicitWidth: 804
     implicitHeight: 520
     minimumSize: Qt.size(320, 200)
     color: DmsColors.terminalBackground
 
     onClosed: Qt.quit()
+    Component.onCompleted: addTab("")
+
+    ListModel {
+        id: tabs
+    }
 
     FloatingWindowControls {
         id: windowControls
         targetWindow: window
     }
 
-    DWindowHeader {
-        id: header
+    // ---- window chrome ----------------------------------------------------
+
+    // Tabs share the title row with the window buttons, like Dux Editor and Dux Files.
+    Item {
+        id: tabBand
+
+        readonly property real trailingReserve: tabButtons.ownButtons ? tabButtons.rowReserve : Style.spacingM
 
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
+        height: Math.max(tabRow.height, Style.windowChromeHeight)
+        visible: window.showTabs
+
+        DWindowDragArea {
+            anchors.fill: parent
+            controls: tabButtons.compositorDecorated ? null : windowControls
+        }
+
+        DTabStrip {
+            id: tabRow
+
+            anchors.left: parent.left
+            anchors.leftMargin: Style.spacingS
+            anchors.right: parent.right
+            anchors.rightMargin: tabBand.trailingReserve
+            anchors.bottom: parent.bottom
+            height: implicitHeight
+
+            model: tabs
+            currentIndex: window.currentIndex
+            tabInfo: (index, model) => ({
+                        "title": model.title !== "" ? model.title : "Terminal",
+                        "icon": "terminal"
+                    })
+            onActivated: index => window.selectTab(index)
+            onCloseRequested: index => window.closeTab(index)
+            onAddRequested: window.newTab()
+            onMoveRequested: (from, to) => window.moveTab(from, to)
+        }
+
+        DWindowHeader {
+            id: tabButtons
+
+            readonly property bool ownButtons: visible && !compositorDecorated
+
+            anchors.top: parent.top
+            anchors.right: parent.right
+            height: parent.height
+            buttonsOnly: true
+            buttonsDivider: true
+            controls: windowControls
+            onCloseRequested: Qt.quit()
+        }
+    }
+
+    // Without tabs the title sits centered, as in the other Dux apps.
+    DWindowHeader {
+        id: plainHeader
+
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: !window.showTabs
         controls: windowControls
         title: window.title
         onCloseRequested: Qt.quit()
     }
 
-    TerminalView {
-        id: terminal
+    // ---- terminals --------------------------------------------------------
 
-        anchors.top: header.bottom
+    Item {
+        id: terminals
+
+        anchors.top: window.showTabs ? tabBand.bottom : plainHeader.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        focus: true
 
-        fontFamily: AppSettings.fontFamily
-        fontSize: AppSettings.fontSize
-        cursorStyle: AppSettings.cursorStyle
-        cursorBlink: AppSettings.cursorBlink
-        scrollbackLines: AppSettings.scrollbackLines
-        paddingX: AppSettings.paddingX
-        paddingY: AppSettings.paddingY
-        command: AppSettings.command
-        workingDirectory: AppSettings.workingDirectory
+        Repeater {
+            id: panes
 
-        background: DmsColors.terminalBackground
-        foreground: DmsColors.terminalForeground
-        cursorColor: DmsColors.terminalCursor
-        selectionColor: DmsColors.terminalSelection
-        selectionTextColor: DmsColors.terminalSelectionText
-        palette: DmsColors.ansi
+            model: tabs
 
-        onExited: Qt.quit()
-        Component.onCompleted: forceActiveFocus()
+            TerminalPane {
+                required property int index
+
+                anchors.fill: parent
+                visible: index === window.currentIndex
+
+                onTitleChanged: {
+                    const i = window.indexOfTab(tabId);
+                    if (i >= 0)
+                        tabs.setProperty(i, "title", title);
+                }
+                onExited: window.closeTab(window.indexOfTab(tabId))
+            }
+        }
+    }
+
+    // ---- shortcuts (from settings.json "keybinds") ---------------------------
+
+    Shortcut {
+        sequences: AppSettings.keybinds.newTab ?? []
+        onActivated: window.newTab()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.closeTab ?? []
+        onActivated: window.closeTab(window.currentIndex)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.nextTab ?? []
+        onActivated: window.stepTab(1)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.previousTab ?? []
+        onActivated: window.stepTab(-1)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.copy ?? []
+        onActivated: window.currentPane?.copySelection()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.paste ?? []
+        onActivated: window.currentPane?.pasteClipboard()
+    }
+
+    Instantiator {
+        model: 9
+
+        delegate: Shortcut {
+            required property int index
+
+            sequences: AppSettings.keybinds["gotoTab" + (index + 1)] ?? []
+            onActivated: window.selectTab(index)
+        }
     }
 }

@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.DCommon.Common
 
 // Live view of the colors and fonts DankMaterialShell generates.
 // Doubles as the `theme` handed to the shared Dux widgets (see shell.qml);
@@ -43,7 +44,7 @@ Singleton {
 
     // ---- fonts ----------------------------------------------------------
     readonly property string monoFontFamily: typography.monoFontFamily ?? "monospace"
-    readonly property string fontFamily: typography.fontFamily ?? ""
+    readonly property string fontFamily: (typography.fontFamily ?? "") !== "" ? typography.fontFamily : Fonts.sans
     readonly property real fontScale: typography.fontScale ?? 1
 
     // ---- theme for the shared widgets (Style.theme) ---------------------
