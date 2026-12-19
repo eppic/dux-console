@@ -4,6 +4,9 @@ project(starch-console LANGUAGES C CXX VERSION 0.1.0)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_AUTOMOC ON)
+
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Test)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(DQR REQUIRED IMPORTED_TARGET dux-qt-runtime)
@@ -12,9 +15,24 @@ pkg_check_modules(DQR REQUIRED IMPORTED_TARGET dux-qt-runtime)
 set(STARCH_CONSOLE_SHELL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/quickshell"
     CACHE PATH "Default QML shell directory")
 
+# libvterm is a system dependency (Arch: `libvterm`).
+pkg_check_modules(VTERM REQUIRED IMPORTED_TARGET vterm)
+
+add_library(starch-console-core STATIC
+    src/pty.cpp
+    src/pty.hpp
+    src/terminalitem.cpp
+    src/terminalitem.hpp
+)
+target_include_directories(starch-console-core PUBLIC src)
+target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::VTERM)
+
 add_executable(starch-console src/main.cpp)
 target_compile_definitions(starch-console PRIVATE
     STARCH_CONSOLE_SHELL_DIR="${STARCH_CONSOLE_SHELL_DIR}")
-target_link_libraries(starch-console PRIVATE PkgConfig::DQR)
+target_link_libraries(starch-console PRIVATE starch-console-core PkgConfig::DQR)
 
 install(TARGETS starch-console RUNTIME DESTINATION bin)
+
+enable_testing()
+add_subdirectory(tests)

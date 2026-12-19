@@ -1,0 +1,79 @@
+#include <QSignalSpy>
+#include <QTest>
+
+#include "terminalitem.hpp"
+
+// Lets the test drive the QML construction steps by hand.
+struct TestItem: TerminalItem {
+	void complete() {
+		this->classBegin();
+		this->componentComplete();
+	}
+};
+
+class TstTerminalItem: public QObject {
+	Q_OBJECT
+
+	static std::unique_ptr<TestItem> make(const QString& shellCommand, qreal w = 640, qreal h = 320) {
+		auto item = std::make_unique<TestItem>();
+		item->setFontFamily("monospace");
+		item->setPaddingX(0);
+		item->setPaddingY(0);
+		item->setCommand("/bin/sh -c \"" + shellCommand + "\"");
+		item->setWorkingDirectory("/tmp");
+		item->setSize({w, h});
+		item->complete();
+		return item;
+	}
+
+private slots:
+	void gridFollowsSize() {
+		auto t = make("sleep 1");
+		QVERIFY(t->columns() >= 40);
+		QVERIFY(t->rows() >= 10);
+		const int cols = t->columns();
+		t->setWidth(320);
+		QVERIFY(t->columns() < cols);
+	}
+
+	void showsShellOutputAndColors() {
+		auto t = make("printf 'hello \\033[31mred\\033[0m world\\n'; sleep 1");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("hello red world"), 3000);
+	}
+
+	void reportsExitCode() {
+		auto t = make("exit 7");
+		QSignalSpy spy(t.get(), &TerminalItem::exited);
+		QVERIFY(spy.wait(3000));
+		QCOMPARE(spy.first().first().toInt(), 7);
+		QVERIFY(!t->running());
+	}
+
+	void forwardsInputAndEchoes() {
+		auto t = make("cat");
+		QTRY_VERIFY_WITH_TIMEOUT(t->running(), 1000);
+		t->sendText("typed-text\r");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().count("typed-text") >= 2, 3000);
+	}
+
+	void setsTitleFromEscape() {
+		auto t = make("printf '\\033]0;my title\\007'; sleep 1");
+		QSignalSpy spy(t.get(), &TerminalItem::titleChanged);
+		QVERIFY(spy.wait(3000) || t->title() == "my title");
+		QCOMPARE(t->title(), QString("my title"));
+	}
+
+	void keepsScrollbackAndShowsTail() {
+		auto t = make("seq 1 200; sleep 1", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("200"), 3000);
+		QVERIFY(!t->screenText().contains("\n1\n"));
+	}
+
+	void environmentIdentifiesTerminal() {
+		auto t = make("echo T=$TERM C=$COLORTERM; sleep 1");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("T=xterm-256color C=truecolor"), 3000);
+	}
+};
+
+QTEST_MAIN(TstTerminalItem)
+#include "tst_terminalitem.moc"
