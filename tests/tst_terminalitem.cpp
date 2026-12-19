@@ -1,3 +1,5 @@
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QMouseEvent>
 #include <QSignalSpy>
 #include <QTest>
@@ -119,6 +121,18 @@ private slots:
 		const auto text = t->selectedText();
 		QVERIFY(text.startsWith("1\n2\n3\n"));
 		QVERIFY(text.endsWith("59\n60")); // no blank rows after the last output
+	}
+
+	void copyAllFillsBothClipboardsWithoutMarking() {
+		auto t = make("seq 1 60; sleep 3", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("60"), 3000);
+		t->copyAll();
+		QVERIFY(!t->hasSelection());
+		const auto text = QGuiApplication::clipboard()->text();
+		QVERIFY(text.startsWith("1\n2\n3\n"));
+		QVERIFY(text.endsWith("59\n60"));
+		if (QGuiApplication::clipboard()->supportsSelection())
+			QCOMPARE(QGuiApplication::clipboard()->text(QClipboard::Selection), text);
 	}
 
 	void rightClickAsksForMenu() {

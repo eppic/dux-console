@@ -795,12 +795,30 @@ QString TerminalItem::currentDirectory() const {
 	return QFileInfo(QStringLiteral("/proc/%1/cwd").arg(this->mPty.pid())).symLinkTarget();
 }
 
-void TerminalItem::selectAll() {
-	// From the oldest history line to the last line with text, so no trailing blank rows get copied.
+// "All" runs from the oldest history line to the last line with text, so no trailing blank rows come along.
+TerminalItem::AbsPos TerminalItem::firstHistoryPos() const {
+	return {this->mSbTotal - static_cast<qint64>(this->mScrollback.size()), 0};
+}
+
+TerminalItem::AbsPos TerminalItem::lastTextPos() const {
 	qint64 last = this->mSbTotal + this->mRows - 1;
 	while (last > this->mSbTotal && this->lineText(last, 0, this->mCols - 1).isEmpty()) last--;
-	this->mSelAnchor = {this->mSbTotal - static_cast<qint64>(this->mScrollback.size()), 0};
-	this->mSelHead = {last, this->mCols - 1};
+	return {last, this->mCols - 1};
+}
+
+void TerminalItem::copyAll() {
+	const auto a = this->firstHistoryPos();
+	const auto b = this->lastTextPos();
+	QStringList lines;
+	for (qint64 l = a.line; l <= b.line; l++) lines << this->lineText(l, 0, this->mCols - 1);
+	const auto text = lines.join('\n');
+	QGuiApplication::clipboard()->setText(text);
+	QGuiApplication::clipboard()->setText(text, QClipboard::Selection);
+}
+
+void TerminalItem::selectAll() {
+	this->mSelAnchor = this->firstHistoryPos();
+	this->mSelHead = this->lastTextPos();
 	this->mHasSelection = true;
 	this->mSelecting = false;
 	QGuiApplication::clipboard()->setText(this->selectedText(), QClipboard::Selection);

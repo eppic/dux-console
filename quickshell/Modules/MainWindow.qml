@@ -41,6 +41,14 @@ FloatingWindow {
     }
 
     // A menu that closes hands the keyboard back, except to a dialog it just opened.
+    // Copy All or Select All, whichever settings.json "allAction" picks.
+    function allAction() {
+        if (AppSettings.allAction === "select")
+            currentPane?.selectAll();
+        else
+            currentPane?.copyAll();
+    }
+
     function focusTerminal() {
         Qt.callLater(() => {
             if (!renameDialog.opened)
@@ -396,12 +404,12 @@ FloatingWindow {
         }
 
         DMenuItem {
-            iconName: "select_all"
-            text: I18n.tr("Select All", "terminal menu item")
-            shortcutText: window.hint("selectAll")
+            iconName: AppSettings.allAction === "select" ? "select_all" : "copy_all"
+            text: AppSettings.allAction === "select" ? I18n.tr("Select All", "terminal menu item") : I18n.tr("Copy All", "terminal menu item, copies the whole history")
+            shortcutText: window.hint("allAction")
             onClicked: {
                 terminalMenu.close();
-                window.currentPane?.selectAll();
+                window.allAction();
             }
         }
 
@@ -470,8 +478,8 @@ FloatingWindow {
     }
 
     Shortcut {
-        sequences: AppSettings.keybinds.selectAll ?? []
-        onActivated: window.currentPane?.selectAll()
+        sequences: AppSettings.keybinds.allAction ?? []
+        onActivated: window.allAction()
     }
 
     Shortcut {

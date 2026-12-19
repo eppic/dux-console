@@ -91,6 +91,15 @@ private slots:
 		QCOMPARE(v.scrollbar, QString("auto"));
 	}
 
+	void allActionModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.allAction, QString("copy"));
+		QVERIFY(ConsoleSettings::parse(R"({"allAction": "select"})", v));
+		QCOMPARE(v.allAction, QString("select"));
+		QVERIFY(ConsoleSettings::parse(R"({"allAction": "everything"})", v));
+		QCOMPARE(v.allAction, QString("copy"));
+	}
+
 	void keybindDefaults() {
 		const auto k = ConsoleSettings::defaultKeybinds();
 		QCOMPARE(k.at("newTab"), QStringList{"Ctrl+Shift+T"});
@@ -100,7 +109,7 @@ private slots:
 		QCOMPARE(k.at("gotoTab1"), QStringList{"Alt+1"});
 		QCOMPARE(k.at("gotoTab9"), QStringList{"Alt+9"});
 		QCOMPARE(k.at("copy"), QStringList{"Ctrl+Shift+C"});
-		QCOMPARE(k.at("selectAll"), QStringList{"Ctrl+Shift+A"});
+		QCOMPARE(k.at("allAction"), QStringList{"Ctrl+Shift+A"});
 		QVERIFY(k.at("clearScreen").isEmpty());
 
 		ConsoleSettings::Values v;

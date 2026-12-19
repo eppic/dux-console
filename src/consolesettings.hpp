@@ -27,6 +27,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString tabBar READ tabBar NOTIFY changed)
 	Q_PROPERTY(QString newTabDirectory READ newTabDirectory NOTIFY changed)
 	Q_PROPERTY(QString scrollbar READ scrollbar NOTIFY changed)
+	Q_PROPERTY(QString allAction READ allAction NOTIFY changed)
 	Q_PROPERTY(QVariantMap keybinds READ keybinds NOTIFY changed)
 
 public:
@@ -43,6 +44,7 @@ public:
 		QString tabBar = QStringLiteral("multiple"); // multiple | always
 		QString newTabDirectory = QStringLiteral("active"); // active | home
 		QString scrollbar = QStringLiteral("auto"); // auto | always | never
+		QString allAction = QStringLiteral("copy"); // copy | select: what "all" in the menu and its key do
 		// action -> key sequences; an empty list disables the action
 		std::map<QString, QStringList> keybinds = defaultKeybinds();
 
@@ -72,6 +74,7 @@ public:
 	[[nodiscard]] QString workingDirectory() const { return this->mValues.workingDirectory; }
 	[[nodiscard]] QString tabBar() const { return this->mValues.tabBar; }
 	[[nodiscard]] QString scrollbar() const { return this->mValues.scrollbar; }
+	[[nodiscard]] QString allAction() const { return this->mValues.allAction; }
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
 	[[nodiscard]] QVariantMap keybinds() const;
 

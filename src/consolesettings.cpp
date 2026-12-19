@@ -70,7 +70,7 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"previousTab", {"Ctrl+Shift+Tab", "Ctrl+Shift+PgUp"}},
 	    {"copy", {"Ctrl+Shift+C"}},
 	    {"paste", {"Ctrl+Shift+V"}},
-	    {"selectAll", {"Ctrl+Shift+A"}},
+	    {"allAction", {"Ctrl+Shift+A"}}, // copy all or select all, see the allAction setting
 	    {"clearScreen", {}}, // only from the menu unless bound
 	};
 	for (int i = 1; i <= 9; i++) m[QStringLiteral("gotoTab%1").arg(i)] = {QStringLiteral("Alt+%1").arg(i)};
@@ -123,6 +123,9 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error)
 	}
 	if (QString v2; readString(o, "scrollbar", v2)) {
 		if (v2 == "auto" || v2 == "always" || v2 == "never") v.scrollbar = v2;
+	}
+	if (QString v2; readString(o, "allAction", v2)) {
+		if (v2 == "copy" || v2 == "select") v.allAction = v2;
 	}
 	if (QString v2; readString(o, "newTabDirectory", v2)) {
 		if (v2 == "active" || v2 == "home") v.newTabDirectory = v2;

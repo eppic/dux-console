@@ -99,6 +99,8 @@ public:
 	Q_INVOKABLE void sendText(const QString& text);
 	Q_INVOKABLE bool hasSelection() const { return this->mHasSelection; }
 	Q_INVOKABLE void selectAll();
+	// History and screen to the clipboard and the middle-click selection, without marking anything.
+	Q_INVOKABLE void copyAll();
 	// Empties the history and the screen, keeping the prompt (see the definition).
 	Q_INVOKABLE void clearScreen();
 	// Start the shell now instead of when the item first gets a usable size.
@@ -174,6 +176,8 @@ private:
 	[[nodiscard]] qint64 absLineOf(int displayRow) const;
 	[[nodiscard]] AbsPos posFromPoint(const QPointF& p) const;
 	[[nodiscard]] bool isSelected(qint64 absLine, int col) const;
+	[[nodiscard]] AbsPos lastTextPos() const;
+	[[nodiscard]] AbsPos firstHistoryPos() const;
 	[[nodiscard]] static QString cellText(const VTermScreenCell& cell);
 	[[nodiscard]] QString lineText(qint64 absLine, int fromCol, int toCol) const;
 	[[nodiscard]] static int vtermMods(Qt::KeyboardModifiers m);
