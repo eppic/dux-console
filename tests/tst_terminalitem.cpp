@@ -36,6 +36,21 @@ private slots:
 		QVERIFY(t->columns() < cols);
 	}
 
+	void rewrapsLongLinesOnResize() {
+		const QString line = "0123456789012345678901234567890123456789012345678901234567890123456789";
+		auto t = make("printf '" + line + "\\n'; sleep 3", 800, 320);
+		QVERIFY(t->columns() > 70);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains(line), 3000);
+
+		t->setWidth(240); // far fewer columns than the line is long
+		QVERIFY(t->columns() < 40);
+		QVERIFY(!t->screenText().contains(line));
+		QVERIFY(t->screenText().contains("0123456789")); // wrapped, not cut off
+
+		t->setWidth(800);
+		QVERIFY(t->screenText().contains(line)); // and joined again
+	}
+
 	void showsShellOutputAndColors() {
 		auto t = make("printf 'hello \\033[31mred\\033[0m world\\n'; sleep 1");
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("hello red world"), 3000);

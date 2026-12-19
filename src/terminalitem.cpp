@@ -59,6 +59,8 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->mScreen = vterm_obtain_screen(this->mVt);
 	this->mState = vterm_obtain_state(this->mVt);
 	vterm_screen_enable_altscreen(this->mScreen, 1);
+	// Resizing re-wraps long lines instead of cutting them off (the alt screen is left alone).
+	vterm_screen_enable_reflow(this->mScreen, true);
 	vterm_screen_set_damage_merge(this->mScreen, VTERM_DAMAGE_SCROLL);
 	vterm_screen_reset(this->mScreen, 1);
 
