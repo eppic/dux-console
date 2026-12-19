@@ -44,6 +44,9 @@ install(FILES data/io.github.eppic.starch-console.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/icons/hicolor/scalable/apps/io.github.eppic.starch-console.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+# Icon themes (Dux Icons) recolor this one-color version to the desktop colors.
+install(FILES data/icons/hicolor/symbolic/apps/io.github.eppic.starch-console-symbolic.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
 
 enable_testing()
 add_subdirectory(tests)
