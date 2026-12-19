@@ -1,6 +1,10 @@
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QImage>
+#include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPainter>
+#include <QWheelEvent>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -27,6 +31,42 @@ class TstTerminalItem: public QObject {
 		item->setSize({w, h});
 		item->complete();
 		return item;
+	}
+
+	// Center of a cell, in item coordinates.
+	static QPointF cellCenter(TerminalItem* t, int col, int row) {
+		return {(col + 0.5) * t->cellWidth(), (row + 0.5) * t->cellHeight()};
+	}
+
+	static void key(TerminalItem* t, int k, Qt::KeyboardModifiers mods = Qt::NoModifier, const QString& text = {}) {
+		QKeyEvent press(QEvent::KeyPress, k, mods, text);
+		QCoreApplication::sendEvent(t, &press);
+	}
+
+	static void mouse(TerminalItem* t, QEvent::Type type, QPointF at, Qt::MouseButton button, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+		const Qt::MouseButtons held = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::MouseButtons(button);
+		QMouseEvent e(type, at, at, button, held, mods);
+		QCoreApplication::sendEvent(t, &e);
+	}
+
+	static void wheel(TerminalItem* t, int delta, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+		const QPointF at = cellCenter(t, 2, 2);
+		QWheelEvent e(at, at, {}, {0, delta}, Qt::NoButton, mods, Qt::NoScrollPhase, false);
+		QCoreApplication::sendEvent(t, &e);
+	}
+
+	// Runs a program that prints, as hex, the first `count` bytes the terminal sends it.
+	static std::unique_ptr<TestItem> byteReader(int count) {
+		auto t = make(QStringLiteral("stty raw -echo; printf ready; head -c %1 | od -An -tx1 -v; sleep 3").arg(count), 800, 200);
+		for (int i = 0; i < 300 && !t->screenText().contains("ready"); i++) QTest::qWait(10);
+		QTest::qWait(100); // stty has run once "ready" shows
+		return t;
+	}
+
+	static QString hexOnScreen(TerminalItem* t) {
+		auto text = t->screenText();
+		text.remove("ready");
+		return text.simplified();
 	}
 
 private slots:
@@ -191,6 +231,179 @@ private slots:
 		QSignalSpy spy(t.get(), &TerminalItem::exited);
 		QVERIFY(spy.wait(3000));
 		QVERIFY(t->currentDirectory().isEmpty());
+	}
+
+	// ---- keyboard ---------------------------------------------------------
+
+	void keysEncodeLikeXterm() {
+		auto t = byteReader(29);
+		key(t.get(), Qt::Key_A, Qt::NoModifier, "a");              // 61
+		key(t.get(), Qt::Key_Return, Qt::NoModifier, "\r");        // 0d
+		key(t.get(), Qt::Key_Backspace, Qt::NoModifier, "\x7f");   // 7f
+		key(t.get(), Qt::Key_Tab, Qt::NoModifier, "\t");           // 09
+		key(t.get(), Qt::Key_C, Qt::ControlModifier, "\x03");      // 03
+		key(t.get(), Qt::Key_Up);                                  // 1b 5b 41
+		key(t.get(), Qt::Key_Left, Qt::ControlModifier);           // 1b 5b 31 3b 35 44
+		key(t.get(), Qt::Key_F1);                                  // 1b 4f 50
+		key(t.get(), Qt::Key_X, Qt::AltModifier, "x");             // 1b 78
+		key(t.get(), Qt::Key_Escape, Qt::NoModifier, "\x1b");      // 1b
+		key(t.get(), Qt::Key_Eacute, Qt::NoModifier, "é");         // c3 a9
+		key(t.get(), Qt::Key_Delete);                              // 1b 5b 33 7e
+		key(t.get(), Qt::Key_Home);                                // 1b 5b 48
+		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()),
+		    QString("61 0d 7f 09 03 1b 5b 41 1b 5b 31 3b 35 44 1b 4f 50 1b 78 1b c3 a9 1b 5b 33 7e 1b 5b 48"), 3000);
+	}
+
+	void shiftPageKeysScrollHistoryAndTypingReturns() {
+		auto t = make("seq 1 200; cat", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollbackCount() > 100, 3000);
+		QSignalSpy byUser(t.get(), &TerminalItem::scrolledByUser);
+		key(t.get(), Qt::Key_PageUp, Qt::ShiftModifier);
+		QVERIFY(t->scrollOffset() > 0);
+		QCOMPARE(byUser.count(), 1);
+		const int up = t->scrollOffset();
+		key(t.get(), Qt::Key_PageUp, Qt::ShiftModifier);
+		QVERIFY(t->scrollOffset() > up);
+		key(t.get(), Qt::Key_PageDown, Qt::ShiftModifier);
+		QCOMPARE(t->scrollOffset(), up);
+		key(t.get(), Qt::Key_Z, Qt::NoModifier, "z"); // typing jumps back to the live screen
+		QCOMPARE(t->scrollOffset(), 0);
+	}
+
+	// ---- mouse -------------------------------------------------------------
+
+	void dragSelectsText() {
+		auto t = make("printf 'hello world\\nsecond line\\n'; sleep 3");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("second line"), 3000);
+		mouse(t.get(), QEvent::MouseButtonPress, cellCenter(t.get(), 6, 0), Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseMove, cellCenter(t.get(), 5, 1), Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, cellCenter(t.get(), 5, 1), Qt::LeftButton);
+		QVERIFY(t->hasSelection());
+		QCOMPARE(t->selectedText(), QString("world\nsecond"));
+		if (QGuiApplication::clipboard()->supportsSelection())
+			QCOMPARE(QGuiApplication::clipboard()->text(QClipboard::Selection), QString("world\nsecond"));
+
+		key(t.get(), Qt::Key_A, Qt::NoModifier, "a"); // typing drops the selection
+		QVERIFY(!t->hasSelection());
+	}
+
+	void doubleClickSelectsWordAndTripleClickTheLine() {
+		auto t = make("printf 'alpha beta-gamma delta\\n'; sleep 3");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("delta"), 3000);
+		const auto at = cellCenter(t.get(), 8, 0); // inside "beta-gamma"
+		mouse(t.get(), QEvent::MouseButtonPress, at, Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, at, Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseButtonDblClick, at, Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, at, Qt::LeftButton);
+		QCOMPARE(t->selectedText(), QString("beta-gamma"));
+		mouse(t.get(), QEvent::MouseButtonPress, at, Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, at, Qt::LeftButton);
+		QCOMPARE(t->selectedText(), QString("alpha beta-gamma delta"));
+	}
+
+	void wheelScrollsHistory() {
+		auto t = make("seq 1 200; sleep 3", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollbackCount() > 100, 3000);
+		QSignalSpy byUser(t.get(), &TerminalItem::scrolledByUser);
+		wheel(t.get(), 120);
+		QCOMPARE(t->scrollOffset(), 3);
+		QCOMPARE(byUser.count(), 1);
+		wheel(t.get(), -120);
+		QCOMPARE(t->scrollOffset(), 0);
+	}
+
+	void mouseGoesToAppsThatAskAndShiftKeepsSelecting() {
+		// 1000h: the app wants clicks. 1006h: SGR encoding, readable as text.
+		auto t = make("printf '\\033[?1000h\\033[?1006h'; stty raw -echo; printf ready; head -c 9 | od -An -c; sleep 3", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QTest::qWait(100);
+		mouse(t.get(), QEvent::MouseButtonPress, cellCenter(t.get(), 2, 3), Qt::LeftButton);
+		// SGR press report: ESC [ < 0 ; 3 ; 4 M
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().simplified().contains("033 [ < 0 ; 3 ; 4 M"), 3000);
+
+		QSignalSpy menu(t.get(), &TerminalItem::contextMenuRequested);
+		mouse(t.get(), QEvent::MouseButtonPress, cellCenter(t.get(), 2, 3), Qt::RightButton, Qt::ShiftModifier);
+		QCOMPARE(menu.count(), 1); // Shift wins the click back from the app
+	}
+
+	void wheelGoesToAppsThatAsk() {
+		auto t = make("printf '\\033[?1000h\\033[?1006h'; stty raw -echo; printf ready; head -c 10 | od -An -c; sleep 3", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QTest::qWait(100);
+		wheel(t.get(), 120);
+		// SGR wheel up: ESC [ < 64 ; 3 ; 3 M
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().simplified().contains("033 [ < 6 4 ; 3 ; 3 M"), 3000);
+		QCOMPARE(t->scrollOffset(), 0);
+	}
+
+	// ---- paste --------------------------------------------------------------
+
+	void pasteIsBracketedWhenTheAppAsks() {
+		auto t = make("printf '\\033[?2004h'; stty raw -echo; printf ready; head -c 15 | od -An -tx1 -v; sleep 3", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QTest::qWait(100);
+		QGuiApplication::clipboard()->setText("a\nb");
+		t->pasteClipboard();
+		// ESC[200~ a CR b ESC[201~ : newlines go in as carriage returns
+		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("1b 5b 32 30 30 7e 61 0d 62 1b 5b 32 30 31 7e"), 3000);
+	}
+
+	void plainPasteWithoutBrackets() {
+		auto t = byteReader(3);
+		QGuiApplication::clipboard()->setText("a\nb");
+		t->pasteClipboard();
+		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("61 0d 62"), 3000);
+	}
+
+	// ---- screen and history ---------------------------------------------------
+
+	void historyIsCappedByScrollbackLines() {
+		auto item = std::make_unique<TestItem>();
+		item->setFontFamily("monospace");
+		item->setPaddingX(0);
+		item->setPaddingY(0);
+		item->setScrollbackLines(50);
+		item->setCommand("/bin/sh -c \"seq 1 300; sleep 3\"");
+		item->setSize({640, 100});
+		item->complete();
+		QTRY_VERIFY_WITH_TIMEOUT(item->screenText().contains("300"), 3000);
+		QCOMPARE(item->scrollbackCount(), 50);
+	}
+
+	void leavingFullScreenRestoresTheMainScreen() {
+		auto t = make("printf 'main text'; printf '\\033[?1049h\\033[2Jfull screen'; sleep 1; printf '\\033[?1049l'; sleep 3");
+		QTRY_VERIFY_WITH_TIMEOUT(t->altScreen() && t->screenText().contains("full screen"), 3000);
+		QTRY_VERIFY_WITH_TIMEOUT(!t->altScreen(), 3000);
+		QVERIFY(t->screenText().contains("main text"));
+		QVERIFY(!t->screenText().contains("full screen"));
+	}
+
+	void appSeesTheNewSizeAfterResize() {
+		auto t = make("sleep 1; stty size; sleep 3", 800, 320);
+		t->setSize({400, 200});
+		const QString expected = QStringLiteral("%1 %2").arg(t->rows()).arg(t->columns());
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains(expected), 4000);
+	}
+
+	void paintsPaletteAndTrueColors() {
+		auto t = make("printf '\\033[41m  \\033[0m\\033[48;2;10;20;30m  \\033[0m'; sleep 3");
+		QVariantList palette;
+		for (int i = 0; i < 16; i++) palette << QColor::fromRgb(i * 10, 100, 200 - i * 10);
+		t->setPalette(palette);
+		t->setBackground(QColor(0, 0, 0));
+		QTRY_VERIFY_WITH_TIMEOUT(t->running(), 1000);
+		QTest::qWait(300);
+
+		QImage img(t->size().toSize(), QImage::Format_ARGB32);
+		img.fill(Qt::transparent);
+		QPainter painter(&img);
+		t->paint(&painter);
+		painter.end();
+
+		const auto red = cellCenter(t.get(), 0, 0).toPoint();
+		const auto rgb = cellCenter(t.get(), 2, 0).toPoint();
+		QCOMPARE(img.pixelColor(red).name(), QColor::fromRgb(10, 100, 190).name()); // palette entry 1
+		QCOMPARE(img.pixelColor(rgb).name(), QColor::fromRgb(10, 20, 30).name());
 	}
 
 	void environmentIdentifiesTerminal() {

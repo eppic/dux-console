@@ -35,6 +35,8 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(bool running READ running NOTIFY runningChanged)
 	Q_PROPERTY(int columns READ columns NOTIFY gridChanged)
 	Q_PROPERTY(int rows READ rows NOTIFY gridChanged)
+	Q_PROPERTY(qreal cellWidth READ cellWidth NOTIFY gridChanged)
+	Q_PROPERTY(qreal cellHeight READ cellHeight NOTIFY gridChanged)
 	// Scrolling: lines of history, how many lines the view is scrolled up (0 = live), and whether
 	// a full-screen app is showing (no history there).
 	Q_PROPERTY(int scrollbackCount READ scrollbackCount NOTIFY scrollChanged)
@@ -49,6 +51,8 @@ public:
 
 	void paint(QPainter* painter) override;
 
+	[[nodiscard]] qreal cellWidth() const { return this->mCellW; }
+	[[nodiscard]] qreal cellHeight() const { return this->mCellH; }
 	[[nodiscard]] int scrollbackCount() const { return static_cast<int>(this->mScrollback.size()); }
 	[[nodiscard]] int scrollOffset() const { return this->mScrollOffset; }
 	[[nodiscard]] bool altScreen() const { return this->mAltScreen; }
