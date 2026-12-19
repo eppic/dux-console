@@ -69,13 +69,13 @@ private slots:
 
 	void tabDefaultsAndValues() {
 		ConsoleSettings::Values v;
-		QCOMPARE(v.tabBar, QString("always"));
-		QCOMPARE(v.newTabDirectory, QString("active"));
-		QVERIFY(ConsoleSettings::parse(R"({"tabBar": "multiple", "newTabDirectory": "home"})", v));
 		QCOMPARE(v.tabBar, QString("multiple"));
-		QCOMPARE(v.newTabDirectory, QString("home"));
-		QVERIFY(ConsoleSettings::parse(R"({"tabBar": "sometimes", "newTabDirectory": 3})", v));
+		QCOMPARE(v.newTabDirectory, QString("active"));
+		QVERIFY(ConsoleSettings::parse(R"({"tabBar": "always", "newTabDirectory": "home"})", v));
 		QCOMPARE(v.tabBar, QString("always"));
+		QCOMPARE(v.newTabDirectory, QString("home"));
+		QVERIFY(ConsoleSettings::parse(R"({"tabBar": "never", "newTabDirectory": 3})", v));
+		QCOMPARE(v.tabBar, QString("multiple"));
 		QCOMPARE(v.newTabDirectory, QString("active"));
 	}
 
@@ -122,7 +122,7 @@ private slots:
 		const QByteArray doc =
 		    "{\n"
 		    "  // line comment\n"
-		    "  \"tabBar\": \"multiple\",   // trailing comment\n"
+		    "  \"tabBar\": \"always\",   // trailing comment\n"
 		    "  /* block\n     comment */\n"
 		    "  \"fontFamily\": \"Mono // not a comment\",\n"
 		    "  \"keybinds\": {\n"
@@ -131,7 +131,7 @@ private slots:
 		    "  \"paddingX\": 3,\n"
 		    "}";
 		QVERIFY(ConsoleSettings::parse(doc, v));
-		QCOMPARE(v.tabBar, QString("multiple"));
+		QCOMPARE(v.tabBar, QString("always"));
 		QCOMPARE(v.fontFamily, QString("Mono // not a comment"));
 		QCOMPARE(v.keybinds.at("newTab"), QStringList{"Ctrl+T"});
 		QCOMPARE(v.paddingX, 3);

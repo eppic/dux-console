@@ -161,7 +161,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error)
 	if (const auto b = o.value("cursorBlink"); b.isBool()) v.cursorBlink = b.toBool();
 
 	if (QString v2; readString(o, "tabBar", v2)) {
-		if (v2 == "always" || v2 == "multiple" || v2 == "never") v.tabBar = v2;
+		if (v2 == "always" || v2 == "multiple") v.tabBar = v2;
 	}
 	if (QString v2; readString(o, "newTabDirectory", v2)) {
 		if (v2 == "active" || v2 == "home") v.newTabDirectory = v2;

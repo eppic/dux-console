@@ -39,7 +39,7 @@ public:
 		int paddingY = 6;
 		QString command;
 		QString workingDirectory;
-		QString tabBar = QStringLiteral("always"); // always | multiple | never
+		QString tabBar = QStringLiteral("multiple"); // multiple | always
 		QString newTabDirectory = QStringLiteral("active"); // active | home
 		// action -> key sequences; an empty list disables the action
 		std::map<QString, QStringList> keybinds = defaultKeybinds();
