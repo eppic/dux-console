@@ -4,4 +4,5 @@ function(console_test name)
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
+console_test(tst_consolesettings)
 console_test(tst_terminalitem)

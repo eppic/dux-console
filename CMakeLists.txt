@@ -7,7 +7,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Test)
-
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(DQR REQUIRED IMPORTED_TARGET dux-qt-runtime)
 
@@ -19,6 +18,8 @@ set(STARCH_CONSOLE_SHELL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/quickshell"
 pkg_check_modules(VTERM REQUIRED IMPORTED_TARGET vterm)
 
 add_library(starch-console-core STATIC
+    src/consolesettings.cpp
+    src/consolesettings.hpp
     src/pty.cpp
     src/pty.hpp
     src/terminalitem.cpp
