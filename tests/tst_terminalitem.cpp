@@ -270,6 +270,30 @@ private slots:
 		QCOMPARE(t->scrollOffset(), 0);
 	}
 
+	void kittyKeyboardWhenTheAppAsks() {
+		// CSI > 1 u: the app pushes the Kitty "disambiguate" flag.
+		auto t = make("printf '\\033[>1u'; stty raw -echo; printf ready; head -c 9 | od -An -tx1 -v; sleep 3", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QTest::qWait(100);
+		key(t.get(), Qt::Key_Escape, Qt::NoModifier, "\x1b"); // 1b 5b 32 37 75   (CSI 27 u)
+		key(t.get(), Qt::Key_A, Qt::NoModifier, "a");          // 61               (plain text stays plain)
+		key(t.get(), Qt::Key_Return, Qt::NoModifier, "\r");   // 0d
+		key(t.get(), Qt::Key_Backspace, Qt::NoModifier, "\x7f"); // 7f
+		key(t.get(), Qt::Key_Tab, Qt::NoModifier, "\t");      // 09
+		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("1b 5b 32 37 75 61 0d 7f 09"), 3000);
+	}
+
+	void reportsFocusWhenTheAppAsks() {
+		auto t = make("printf '\\033[?1004h'; stty raw -echo; printf ready; head -c 6 | od -An -tx1 -v; sleep 3", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QTest::qWait(100);
+		QFocusEvent in(QEvent::FocusIn);
+		QCoreApplication::sendEvent(t.get(), &in);
+		QFocusEvent out(QEvent::FocusOut);
+		QCoreApplication::sendEvent(t.get(), &out);
+		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("1b 5b 49 1b 5b 4f"), 3000); // CSI I, CSI O
+	}
+
 	// ---- mouse -------------------------------------------------------------
 
 	void dragSelectsText() {
@@ -344,8 +368,8 @@ private slots:
 		QTest::qWait(100);
 		QGuiApplication::clipboard()->setText("a\nb");
 		t->pasteClipboard();
-		// ESC[200~ a CR b ESC[201~ : newlines go in as carriage returns
-		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("1b 5b 32 30 30 7e 61 0d 62 1b 5b 32 30 31 7e"), 3000);
+		// ESC[200~ a LF b ESC[201~ : inside the brackets the newline stays as it is (as in Ghostty)
+		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("1b 5b 32 30 30 7e 61 0a 62 1b 5b 32 30 31 7e"), 3000);
 	}
 
 	void plainPasteWithoutBrackets() {

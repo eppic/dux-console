@@ -12,33 +12,123 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QProcess>
 #include <QStyleHints>
 
 namespace {
 
-constexpr uint32_t WideTail = static_cast<uint32_t>(-1);
 constexpr int BlinkMs = 530;
 constexpr int WheelLines = 3;
 
 QElapsedTimer gLastDoubleClick; // NOLINT: UI-thread only
 
-VTermColor toVTerm(const QColor& c) {
-	VTermColor out;
-	vterm_color_rgb(&out, static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue()));
-	return out;
+// Double click stops a word at these (and at empty cells).
+constexpr uint32_t WordBoundaries[] = {0, ' ', '\t', 0xa0, '\'', '"', '`', '|', '(', ')', '[', ']', '{', '}', '<', '>', ',', ';'};
+
+GhosttyColorRgb toRgb(const QColor& c) {
+	return {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()), static_cast<uint8_t>(c.blue())};
 }
 
-bool isBlank(const VTermScreenCell& c) {
-	return c.chars[0] == 0 && VTERM_COLOR_IS_DEFAULT_BG(&c.bg) && !c.attrs.reverse;
+QColor fromRgb(GhosttyColorRgb c) {
+	return {c.r, c.g, c.b};
 }
 
-bool isWordChar(const QString& s) {
-	if (s.isEmpty()) return false;
-	const auto ch = s.at(0);
-	if (ch.isSpace()) return false;
-	static const QString stop = QStringLiteral("'\"`|()[]{}<>,;");
-	return !stop.contains(ch);
+QColor mix(const QColor& a, const QColor& b, qreal t) {
+	return QColor::fromRgbF(
+	    static_cast<float>(a.redF() + (b.redF() - a.redF()) * t),
+	    static_cast<float>(a.greenF() + (b.greenF() - a.greenF()) * t),
+	    static_cast<float>(a.blueF() + (b.blueF() - a.blueF()) * t));
+}
+
+GhosttyMods modsOf(Qt::KeyboardModifiers m) {
+	GhosttyMods mods = 0;
+	if (m & Qt::ShiftModifier) mods |= GHOSTTY_MODS_SHIFT;
+	if (m & Qt::ControlModifier) mods |= GHOSTTY_MODS_CTRL;
+	if (m & Qt::AltModifier) mods |= GHOSTTY_MODS_ALT;
+	if (m & Qt::MetaModifier) mods |= GHOSTTY_MODS_SUPER;
+	return mods;
+}
+
+// Qt key to the W3C key code the encoder works with, and the character the key types without Shift.
+struct KeyInfo {
+	GhosttyKey key = GHOSTTY_KEY_UNIDENTIFIED;
+	uint32_t unshifted = 0;
+};
+
+KeyInfo keyInfo(int key, bool keypad) {
+	if (key >= Qt::Key_A && key <= Qt::Key_Z) {
+		return {static_cast<GhosttyKey>(GHOSTTY_KEY_A + (key - Qt::Key_A)), static_cast<uint32_t>('a' + (key - Qt::Key_A))};
+	}
+	if (key >= Qt::Key_0 && key <= Qt::Key_9) {
+		const auto base = keypad ? GHOSTTY_KEY_NUMPAD_0 : GHOSTTY_KEY_DIGIT_0;
+		return {static_cast<GhosttyKey>(base + (key - Qt::Key_0)), static_cast<uint32_t>('0' + (key - Qt::Key_0))};
+	}
+	if (key >= Qt::Key_F1 && key <= Qt::Key_F25) {
+		return {static_cast<GhosttyKey>(GHOSTTY_KEY_F1 + (key - Qt::Key_F1)), 0};
+	}
+	switch (key) {
+	case Qt::Key_Return: return {GHOSTTY_KEY_ENTER, '\r'};
+	case Qt::Key_Enter: return {keypad ? GHOSTTY_KEY_NUMPAD_ENTER : GHOSTTY_KEY_ENTER, '\r'};
+	case Qt::Key_Tab:
+	case Qt::Key_Backtab: return {GHOSTTY_KEY_TAB, '\t'};
+	case Qt::Key_Backspace: return {GHOSTTY_KEY_BACKSPACE, 0x7f};
+	case Qt::Key_Escape: return {GHOSTTY_KEY_ESCAPE, 0x1b};
+	case Qt::Key_Space: return {GHOSTTY_KEY_SPACE, ' '};
+	case Qt::Key_Up: return {GHOSTTY_KEY_ARROW_UP, 0};
+	case Qt::Key_Down: return {GHOSTTY_KEY_ARROW_DOWN, 0};
+	case Qt::Key_Left: return {GHOSTTY_KEY_ARROW_LEFT, 0};
+	case Qt::Key_Right: return {GHOSTTY_KEY_ARROW_RIGHT, 0};
+	case Qt::Key_Insert: return {GHOSTTY_KEY_INSERT, 0};
+	case Qt::Key_Delete: return {GHOSTTY_KEY_DELETE, 0};
+	case Qt::Key_Home: return {GHOSTTY_KEY_HOME, 0};
+	case Qt::Key_End: return {GHOSTTY_KEY_END, 0};
+	case Qt::Key_PageUp: return {GHOSTTY_KEY_PAGE_UP, 0};
+	case Qt::Key_PageDown: return {GHOSTTY_KEY_PAGE_DOWN, 0};
+	case Qt::Key_Minus: return {keypad ? GHOSTTY_KEY_NUMPAD_SUBTRACT : GHOSTTY_KEY_MINUS, '-'};
+	case Qt::Key_Plus: return {keypad ? GHOSTTY_KEY_NUMPAD_ADD : GHOSTTY_KEY_UNIDENTIFIED, '+'};
+	case Qt::Key_Asterisk: return {keypad ? GHOSTTY_KEY_NUMPAD_MULTIPLY : GHOSTTY_KEY_UNIDENTIFIED, '*'};
+	case Qt::Key_Slash: return {keypad ? GHOSTTY_KEY_NUMPAD_DIVIDE : GHOSTTY_KEY_SLASH, '/'};
+	case Qt::Key_Period: return {keypad ? GHOSTTY_KEY_NUMPAD_DECIMAL : GHOSTTY_KEY_PERIOD, '.'};
+	case Qt::Key_Equal: return {GHOSTTY_KEY_EQUAL, '='};
+	case Qt::Key_BracketLeft: return {GHOSTTY_KEY_BRACKET_LEFT, '['};
+	case Qt::Key_BracketRight: return {GHOSTTY_KEY_BRACKET_RIGHT, ']'};
+	case Qt::Key_Backslash: return {GHOSTTY_KEY_BACKSLASH, '\\'};
+	case Qt::Key_Semicolon: return {GHOSTTY_KEY_SEMICOLON, ';'};
+	case Qt::Key_Apostrophe: return {GHOSTTY_KEY_QUOTE, '\''};
+	case Qt::Key_Comma: return {GHOSTTY_KEY_COMMA, ','};
+	case Qt::Key_QuoteLeft: return {GHOSTTY_KEY_BACKQUOTE, '`'};
+	default: return {};
+	}
+}
+
+bool isModifierKey(int key) {
+	switch (key) {
+	case Qt::Key_Shift:
+	case Qt::Key_Control:
+	case Qt::Key_Alt:
+	case Qt::Key_AltGr:
+	case Qt::Key_Meta:
+	case Qt::Key_Super_L:
+	case Qt::Key_Super_R:
+	case Qt::Key_CapsLock:
+	case Qt::Key_NumLock:
+	case Qt::Key_ScrollLock: return true;
+	default: return false;
+	}
+}
+
+GhosttyPoint point(GhosttyPointTag tag, int x, int y) {
+	GhosttyPoint p {};
+	p.tag = tag;
+	p.value.coordinate.x = static_cast<uint16_t>(std::max(0, x));
+	p.value.coordinate.y = static_cast<uint32_t>(std::max(0, y));
+	return p;
+}
+
+template <typename Fn>
+const void* callback(Fn fn) {
+	return reinterpret_cast<const void*>(fn); // NOLINT: the C API takes callbacks as void pointers
 }
 
 } // namespace
@@ -52,32 +142,33 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->setRenderTarget(QQuickPaintedItem::FramebufferObject);
 	this->setCursor(QCursor(Qt::IBeamCursor));
 
-	this->mVt = vterm_new(this->mRows, this->mCols);
-	vterm_set_utf8(this->mVt, 1);
-	vterm_output_set_callback(this->mVt, &TerminalItem::cbOutput, this);
+	ghostty_terminal_new(nullptr, &this->mTerm, static_cast<uint16_t>(this->mCols), static_cast<uint16_t>(this->mRows));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_USERDATA, this);
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_WRITE_PTY, callback(&TerminalItem::cbWritePty));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_BELL, callback(&TerminalItem::cbBell));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callback(&TerminalItem::cbTitleChanged));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SIZE, callback(&TerminalItem::cbSize));
+	// History is limited by lines (scrollbackLines), not by memory.
+	const size_t unlimited = SIZE_MAX;
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &unlimited);
+	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, this->mBasePalette);
 
-	this->mScreen = vterm_obtain_screen(this->mVt);
-	this->mState = vterm_obtain_state(this->mVt);
-	vterm_screen_enable_altscreen(this->mScreen, 1);
-	// Resizing re-wraps long lines instead of cutting them off (the alt screen is left alone).
-	vterm_screen_enable_reflow(this->mScreen, true);
-	vterm_screen_set_damage_merge(this->mScreen, VTERM_DAMAGE_SCROLL);
-	vterm_screen_reset(this->mScreen, 1);
+	ghostty_render_state_new(nullptr, &this->mRender);
+	ghostty_render_state_row_iterator_new(nullptr, &this->mRowIter);
+	ghostty_render_state_row_cells_new(nullptr, &this->mRowCells);
+	ghostty_key_encoder_new(nullptr, &this->mKeyEncoder);
+	ghostty_key_event_new(nullptr, &this->mKeyEvent);
+	ghostty_mouse_encoder_new(nullptr, &this->mMouseEncoder);
+	ghostty_mouse_event_new(nullptr, &this->mMouseEvent);
+	const bool trackLastCell = true; // motion reports only when the pointer enters another cell
+	ghostty_mouse_encoder_set(this->mMouseEncoder, GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, &trackLastCell);
+	ghostty_formatter_terminal_new(nullptr, &this->mFormatter, this->mTerm);
+	const bool unwrap = true; // a long line the terminal wrapped is copied as one line
+	ghostty_formatter_set(this->mFormatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap);
 
-	static const VTermScreenCallbacks callbacks = {
-	    .damage = &TerminalItem::cbDamage,
-	    .moverect = &TerminalItem::cbMoveRect,
-	    .movecursor = &TerminalItem::cbMoveCursor,
-	    .settermprop = &TerminalItem::cbSetTermProp,
-	    .bell = &TerminalItem::cbBell,
-	    .resize = &TerminalItem::cbResize,
-	    .sb_pushline = &TerminalItem::cbPushLine,
-	    .sb_popline = &TerminalItem::cbPopLine,
-	    .sb_clear = &TerminalItem::cbSbClear,
-	};
-	vterm_screen_set_callbacks(this->mScreen, &callbacks, this);
-
+	this->applyScrollbackLimit();
 	this->applyColors();
+	this->applyCursorDefaults();
 	this->updateFont();
 
 	QObject::connect(&this->mPty, &Pty::data, this, &TerminalItem::onPtyData);
@@ -85,8 +176,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 
 	this->mBlinkTimer.setInterval(BlinkMs);
 	QObject::connect(&this->mBlinkTimer, &QTimer::timeout, this, [this] {
-		const bool blink = this->mAppCursorBlinkSet ? this->mAppCursorBlink : this->mCursorBlink;
-		if (blink && this->hasActiveFocus()) {
+		if (this->mCursorBlinking && this->hasActiveFocus()) {
 			this->mBlinkOn = !this->mBlinkOn;
 			this->update();
 		} else if (!this->mBlinkOn) {
@@ -100,7 +190,16 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 TerminalItem::~TerminalItem() {
 	this->mPty.disconnect(this);
 	this->mPty.hangup();
-	vterm_free(this->mVt);
+	ghostty_tracked_grid_ref_free(this->mAnchor);
+	ghostty_formatter_free(this->mFormatter);
+	ghostty_mouse_event_free(this->mMouseEvent);
+	ghostty_mouse_encoder_free(this->mMouseEncoder);
+	ghostty_key_event_free(this->mKeyEvent);
+	ghostty_key_encoder_free(this->mKeyEncoder);
+	ghostty_render_state_row_cells_free(this->mRowCells);
+	ghostty_render_state_row_iterator_free(this->mRowIter);
+	ghostty_render_state_free(this->mRender);
+	ghostty_terminal_free(this->mTerm);
 }
 
 // ---- properties -----------------------------------------------------------
@@ -120,13 +219,14 @@ void TerminalItem::setFontSize(qreal v) {
 void TerminalItem::setCursorStyle(const QString& v) {
 	if (v == this->mCursorStyle) return;
 	this->mCursorStyle = v;
+	this->applyCursorDefaults();
 	emit this->cursorStyleChanged();
-	this->update();
 }
 
 void TerminalItem::setCursorBlink(bool v) {
 	if (v == this->mCursorBlink) return;
 	this->mCursorBlink = v;
+	this->applyCursorDefaults();
 	emit this->cursorBlinkChanged();
 }
 
@@ -134,8 +234,9 @@ void TerminalItem::setScrollbackLines(int v) {
 	v = std::max(0, v);
 	if (v == this->mScrollbackMax) return;
 	this->mScrollbackMax = v;
-	while (static_cast<int>(this->mScrollback.size()) > v) this->mScrollback.pop_front();
-	this->setScrollOffset(this->mScrollOffset);
+	this->applyScrollbackLimit();
+	this->setScrollOffset(this->scrollOffset());
+	this->refreshScrollState();
 	emit this->scrollbackLinesChanged();
 }
 
@@ -202,18 +303,40 @@ void TerminalItem::setWorkingDirectory(const QString& v) {
 	emit this->commandChanged();
 }
 
+// The colors set here are the defaults; programs can still change them with OSC sequences.
 void TerminalItem::applyColors() {
-	auto fg = toVTerm(this->mForeground);
-	auto bg = toVTerm(this->mBackground);
-	vterm_state_set_default_colors(this->mState, &fg, &bg);
+	const auto fg = toRgb(this->mForeground);
+	const auto bg = toRgb(this->mBackground);
+	const auto cursor = toRgb(this->mCursorColor);
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &fg);
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &bg);
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &cursor);
+
+	GhosttyColorRgb palette[256];
+	std::memcpy(palette, this->mBasePalette, sizeof(palette));
 	for (int i = 0; i < 16 && i < this->mPaletteVar.size(); i++) {
 		const auto c = this->mPaletteVar.at(i).value<QColor>();
-		if (!c.isValid()) continue;
-		auto vc = toVTerm(c);
-		vterm_state_set_palette_color(this->mState, i, &vc);
+		if (c.isValid()) palette[i] = toRgb(c);
 	}
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette);
+
 	emit this->colorsChanged();
 	this->update();
+}
+
+void TerminalItem::applyCursorDefaults() {
+	GhosttyCursorStyle style = GHOSTTY_CURSOR_STYLE_BLOCK;
+	if (this->mCursorStyle == QLatin1String("bar")) style = GHOSTTY_CURSOR_STYLE_BAR;
+	else if (this->mCursorStyle == QLatin1String("underline")) style = GHOSTTY_CURSOR_STYLE_UNDERLINE;
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &style);
+	const bool blink = this->mCursorBlink;
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blink);
+	this->update();
+}
+
+void TerminalItem::applyScrollbackLimit() {
+	const auto lines = static_cast<size_t>(this->mScrollbackMax);
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
 }
 
 void TerminalItem::updateFont() {
@@ -250,16 +373,20 @@ void TerminalItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGe
 
 void TerminalItem::recalcGrid() {
 	if (this->width() <= 0 || this->height() <= 0) return;
-	const int cols = std::max(2, static_cast<int>((this->width() - 2.0 * this->mPaddingX) / this->mCellW));
-	const int rows = std::max(1, static_cast<int>((this->height() - 2.0 * this->mPaddingY) / this->mCellH));
-	if (cols == this->mCols && rows == this->mRows) return;
+	const int cols = std::clamp(static_cast<int>((this->width() - 2.0 * this->mPaddingX) / this->mCellW), 2, 0xffff);
+	const int rows = std::clamp(static_cast<int>((this->height() - 2.0 * this->mPaddingY) / this->mCellH), 1, 0xffff);
+	const bool sizeChanged = cols != this->mCols || rows != this->mRows;
 
 	this->mCols = cols;
 	this->mRows = rows;
-	vterm_set_size(this->mVt, rows, cols);
-	vterm_screen_flush_damage(this->mScreen);
+	// Also tells the terminal a new cell size after a font change. The primary screen re-wraps long lines.
+	ghostty_terminal_resize(this->mTerm, static_cast<uint16_t>(cols), static_cast<uint16_t>(rows),
+	    static_cast<uint32_t>(this->mCellW), static_cast<uint32_t>(this->mCellH));
+	if (!sizeChanged) return;
+
 	this->mPty.resize(cols, rows, static_cast<int>(this->width()), static_cast<int>(this->height()));
-	this->setScrollOffset(this->mScrollOffset);
+	this->setScrollOffset(this->scrollOffset());
+	this->refreshScrollState();
 	emit this->gridChanged();
 	this->update();
 }
@@ -303,10 +430,14 @@ void TerminalItem::ensureStarted() {
 	}
 }
 
+void TerminalItem::writeToTerminal(const QByteArray& bytes) {
+	ghostty_terminal_vt_write(this->mTerm, reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+}
+
 void TerminalItem::onPtyData(const QByteArray& bytes) {
-	vterm_input_write(this->mVt, bytes.constData(), static_cast<size_t>(bytes.size()));
-	vterm_screen_flush_damage(this->mScreen);
+	this->writeToTerminal(bytes);
 	this->mBlinkOn = true;
+	this->refreshScrollState();
 	this->update();
 }
 
@@ -315,455 +446,95 @@ void TerminalItem::onPtyFinished(int code) {
 	emit this->exited(code);
 }
 
-// ---- libvterm callbacks -----------------------------------------------------
+// ---- libghostty-vt callbacks ------------------------------------------------------
 
-int TerminalItem::cbDamage(VTermRect /*rect*/, void* user) {
-	static_cast<TerminalItem*>(user)->update();
-	return 1;
+void TerminalItem::cbWritePty(GhosttyTerminal /*terminal*/, void* user, const uint8_t* data, size_t len) {
+	static_cast<TerminalItem*>(user)->mPty.write(QByteArray(reinterpret_cast<const char*>(data), static_cast<qsizetype>(len)));
 }
 
-int TerminalItem::cbMoveRect(VTermRect /*dest*/, VTermRect /*src*/, void* user) {
-	static_cast<TerminalItem*>(user)->update();
-	return 1;
-}
-
-int TerminalItem::cbMoveCursor(VTermPos pos, VTermPos /*oldPos*/, int visible, void* user) {
-	auto* self = static_cast<TerminalItem*>(user);
-	self->mCursor = pos;
-	self->mCursorVisible = visible != 0;
-	self->mBlinkOn = true;
-	self->update();
-	return 1;
-}
-
-int TerminalItem::cbSetTermProp(VTermProp prop, VTermValue* val, void* user) {
-	auto* self = static_cast<TerminalItem*>(user);
-	switch (prop) {
-	case VTERM_PROP_CURSORVISIBLE: self->mCursorVisible = val->boolean != 0; break;
-	case VTERM_PROP_CURSORBLINK:
-		self->mAppCursorBlinkSet = true;
-		self->mAppCursorBlink = val->boolean != 0;
-		break;
-	case VTERM_PROP_CURSORSHAPE:
-		self->mAppCursorShape = true;
-		self->mAppCursorShapeValue = val->number;
-		break;
-	case VTERM_PROP_ALTSCREEN:
-		self->mAltScreen = val->boolean != 0;
-		self->mScrollOffset = 0;
-		self->clearSelection();
-		self->scheduleScrollChanged();
-		break;
-	case VTERM_PROP_MOUSE: self->mMouseMode = val->number; break;
-	case VTERM_PROP_TITLE: {
-		if (val->string.initial) self->mTitleBuffer.clear();
-		self->mTitleBuffer.append(val->string.str, static_cast<qsizetype>(val->string.len));
-		if (val->string.final) {
-			const auto title = QString::fromUtf8(self->mTitleBuffer);
-			if (title != self->mTitle) {
-				self->mTitle = title;
-				emit self->titleChanged();
-			}
-		}
-		break;
-	}
-	default: break;
-	}
-	self->update();
-	return 1;
-}
-
-int TerminalItem::cbBell(void* user) {
+void TerminalItem::cbBell(GhosttyTerminal /*terminal*/, void* user) {
 	emit static_cast<TerminalItem*>(user)->bell();
-	return 1;
 }
 
-int TerminalItem::cbResize(int /*rows*/, int /*cols*/, void* /*user*/) {
-	return 1;
-}
-
-int TerminalItem::cbPushLine(int cols, const VTermScreenCell* cells, void* user) {
+void TerminalItem::cbTitleChanged(GhosttyTerminal terminal, void* user) {
 	auto* self = static_cast<TerminalItem*>(user);
-	if (self->mScrollbackMax <= 0) return 1;
-
-	Line line;
-	line.cells.assign(cells, cells + cols);
-	while (!line.cells.empty() && isBlank(line.cells.back())) line.cells.pop_back();
-
-	self->mScrollback.push_back(std::move(line));
-	self->mSbTotal++;
-	if (static_cast<int>(self->mScrollback.size()) > self->mScrollbackMax) self->mScrollback.pop_front();
-	self->scheduleScrollChanged();
-
-	// Keep the view anchored while the user reads history.
-	if (self->mScrollOffset > 0) {
-		self->mScrollOffset = std::min(self->mScrollOffset + 1, static_cast<int>(self->mScrollback.size()));
-	}
-	return 1;
+	GhosttyString title {};
+	if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_TITLE, &title) != GHOSTTY_SUCCESS) return;
+	const auto text = QString::fromUtf8(reinterpret_cast<const char*>(title.ptr), static_cast<qsizetype>(title.len));
+	if (text == self->mTitle) return;
+	self->mTitle = text;
+	emit self->titleChanged();
 }
 
-int TerminalItem::cbPopLine(int cols, VTermScreenCell* cells, void* user) {
-	auto* self = static_cast<TerminalItem*>(user);
-	if (self->mScrollback.empty()) return 0;
-
-	const Line line = std::move(self->mScrollback.back());
-	self->mScrollback.pop_back();
-	self->mSbTotal--;
-	self->scheduleScrollChanged();
-
-	VTermColor fg;
-	VTermColor bg;
-	vterm_state_get_default_colors(self->mState, &fg, &bg);
-
-	for (int i = 0; i < cols; i++) {
-		if (i < static_cast<int>(line.cells.size())) {
-			cells[i] = line.cells[static_cast<size_t>(i)];
-		} else {
-			std::memset(&cells[i], 0, sizeof(VTermScreenCell));
-			cells[i].width = 1;
-			cells[i].fg = fg;
-			cells[i].bg = bg;
-		}
-	}
-	return 1;
+bool TerminalItem::cbSize(GhosttyTerminal /*terminal*/, void* user, GhosttySizeReportSize* out) {
+	const auto* self = static_cast<TerminalItem*>(user);
+	out->rows = static_cast<uint16_t>(self->mRows);
+	out->columns = static_cast<uint16_t>(self->mCols);
+	out->cell_width = static_cast<uint32_t>(self->mCellW);
+	out->cell_height = static_cast<uint32_t>(self->mCellH);
+	return true;
 }
 
-int TerminalItem::cbSbClear(void* user) {
-	auto* self = static_cast<TerminalItem*>(user);
-	self->mScrollback.clear();
-	self->mScrollOffset = 0;
-	self->clearSelection();
-	self->scheduleScrollChanged();
-	return 1;
+// ---- scrolling ----------------------------------------------------------------
+
+GhosttyTerminalScrollbar TerminalItem::scrollbar() const {
+	GhosttyTerminalScrollbar bar {};
+	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
+	return bar;
 }
 
-void TerminalItem::cbOutput(const char* s, size_t len, void* user) {
-	static_cast<TerminalItem*>(user)->mPty.write(QByteArray(s, static_cast<qsizetype>(len)));
+int TerminalItem::historyRows() const {
+	const auto bar = this->scrollbar();
+	return bar.total > bar.len ? static_cast<int>(bar.total - bar.len) : 0;
 }
 
-// ---- cell access ------------------------------------------------------------
-
-QColor TerminalItem::resolveColor(const VTermColor& c, bool isForeground) const {
-	if (VTERM_COLOR_IS_DEFAULT_FG(&c) && isForeground) return this->mForeground;
-	if (VTERM_COLOR_IS_DEFAULT_BG(&c) && !isForeground) return this->mBackground;
-	VTermColor rgb = c;
-	if (VTERM_COLOR_IS_DEFAULT_FG(&c)) return this->mForeground;
-	if (VTERM_COLOR_IS_DEFAULT_BG(&c)) return this->mBackground;
-	vterm_screen_convert_color_to_rgb(this->mScreen, &rgb);
-	return {rgb.rgb.red, rgb.rgb.green, rgb.rgb.blue};
+int TerminalItem::scrollbackCount() const {
+	return std::min(this->historyRows(), this->mScrollbackMax);
 }
 
-qint64 TerminalItem::absLineOf(int displayRow) const {
-	return this->mSbTotal + (displayRow - this->mScrollOffset);
+int TerminalItem::scrollOffset() const {
+	const auto bar = this->scrollbar();
+	if (bar.total < bar.len + bar.offset) return 0;
+	return static_cast<int>(bar.total - bar.len - bar.offset);
 }
 
-VTermScreenCell TerminalItem::cellAtAbs(qint64 absLine, int col) const {
-	const qint64 index = absLine - this->mSbTotal;
-	VTermScreenCell cell;
-	std::memset(&cell, 0, sizeof(cell));
-	cell.width = 1;
-	vterm_state_get_default_colors(this->mState, &cell.fg, &cell.bg);
-
-	if (index >= 0) {
-		if (index < this->mRows && col >= 0 && col < this->mCols) {
-			vterm_screen_get_cell(this->mScreen, VTermPos {static_cast<int>(index), col}, &cell);
-		}
-		return cell;
-	}
-
-	const qint64 sbIndex = static_cast<qint64>(this->mScrollback.size()) + index;
-	if (sbIndex < 0) return cell;
-	const auto& line = this->mScrollback[static_cast<size_t>(sbIndex)];
-	if (col >= 0 && col < static_cast<int>(line.cells.size())) return line.cells[static_cast<size_t>(col)];
-	return cell;
-}
-
-VTermScreenCell TerminalItem::cellAt(int displayRow, int col) const {
-	return this->cellAtAbs(this->absLineOf(displayRow), col);
-}
-
-QString TerminalItem::cellText(const VTermScreenCell& cell) {
-	if (cell.chars[0] == 0 || cell.chars[0] == WideTail) return {};
-	std::vector<char32_t> cps;
-	for (int i = 0; i < VTERM_MAX_CHARS_PER_CELL && cell.chars[i] != 0; i++) {
-		cps.push_back(static_cast<char32_t>(cell.chars[i]));
-	}
-	return QString::fromUcs4(cps.data(), static_cast<qsizetype>(cps.size()));
-}
-
-QString TerminalItem::lineText(qint64 absLine, int fromCol, int toCol) const {
-	QString out;
-	for (int c = std::max(0, fromCol); c <= toCol && c < this->mCols; c++) {
-		const auto cell = this->cellAtAbs(absLine, c);
-		if (cell.chars[0] == WideTail) continue;
-		const auto t = cellText(cell);
-		out += t.isEmpty() ? QStringLiteral(" ") : t;
-	}
-	while (out.endsWith(' ')) out.chop(1);
-	return out;
-}
-
-QString TerminalItem::screenText() const {
-	QStringList rows;
-	for (int r = 0; r < this->mRows; r++) rows << this->lineText(this->mSbTotal + r, 0, this->mCols - 1);
-	return rows.join('\n');
-}
-
-// ---- painting ---------------------------------------------------------------
-
-void TerminalItem::paint(QPainter* p) {
-	p->setRenderHint(QPainter::TextAntialiasing, true);
-	p->fillRect(QRectF(0, 0, this->width(), this->height()), this->mBackground);
-
-	QFont bold = this->mFont;
-	bold.setBold(true);
-	QFont italic = this->mFont;
-	italic.setItalic(true);
-	QFont boldItalic = bold;
-	boldItalic.setItalic(true);
-
-	struct Colors {
-		QColor fg;
-		QColor bg;
-	};
-	std::vector<VTermScreenCell> row(static_cast<size_t>(this->mCols));
-	std::vector<Colors> colors(static_cast<size_t>(this->mCols));
-
-	for (int r = 0; r < this->mRows; r++) {
-		const qreal y = this->mPaddingY + r * this->mCellH;
-		const qint64 abs = this->absLineOf(r);
-
-		for (int c = 0; c < this->mCols; c++) {
-			auto& cell = row[static_cast<size_t>(c)];
-			cell = this->cellAt(r, c);
-			QColor fg = this->resolveColor(cell.fg, true);
-			QColor bg = this->resolveColor(cell.bg, false);
-			if (cell.attrs.reverse) std::swap(fg, bg);
-			if (this->isSelected(abs, c)) {
-				bg = this->mSelectionColor;
-				fg = this->mSelectionText;
-			}
-			colors[static_cast<size_t>(c)] = {fg, bg};
-		}
-
-		// backgrounds, merged into runs
-		for (int c = 0; c < this->mCols;) {
-			const auto bg = colors[static_cast<size_t>(c)].bg;
-			int end = c + 1;
-			while (end < this->mCols && colors[static_cast<size_t>(end)].bg == bg) end++;
-			if (bg != this->mBackground) {
-				p->fillRect(QRectF(this->mPaddingX + c * this->mCellW, y, (end - c) * this->mCellW, this->mCellH), bg);
-			}
-			c = end;
-		}
-
-		// glyphs and decorations
-		for (int c = 0; c < this->mCols; c++) {
-			const auto& cell = row[static_cast<size_t>(c)];
-			const auto fg = colors[static_cast<size_t>(c)].fg;
-			const qreal x = this->mPaddingX + c * this->mCellW;
-			const qreal w = std::max<int>(1, cell.width) * this->mCellW;
-
-			const auto text = cellText(cell);
-			if (!text.isEmpty() && text != QLatin1String(" ")) {
-				p->setFont(cell.attrs.bold ? (cell.attrs.italic ? boldItalic : bold) : (cell.attrs.italic ? italic : this->mFont));
-				p->setPen(fg);
-				p->drawText(QPointF(x, y + this->mAscent), text);
-			}
-			if (cell.attrs.underline != 0) {
-				p->setPen(fg);
-				const qreal uy = y + this->mAscent + 1.5;
-				p->drawLine(QPointF(x, uy), QPointF(x + w, uy));
-				if (cell.attrs.underline == VTERM_UNDERLINE_DOUBLE) p->drawLine(QPointF(x, uy + 2), QPointF(x + w, uy + 2));
-			}
-			if (cell.attrs.strike) {
-				p->setPen(fg);
-				const qreal sy = y + this->mCellH / 2;
-				p->drawLine(QPointF(x, sy), QPointF(x + w, sy));
-			}
-		}
-	}
-
-	// cursor
-	const bool blinks = this->mAppCursorBlinkSet ? this->mAppCursorBlink : this->mCursorBlink;
-	const bool focused = this->hasActiveFocus();
-	if (this->mCursorVisible && this->mScrollOffset == 0 && this->mCursor.row < this->mRows && this->mCursor.col < this->mCols
-	    && (!blinks || !focused || this->mBlinkOn)) {
-		const auto cell = this->cellAt(this->mCursor.row, this->mCursor.col);
-		const qreal x = this->mPaddingX + this->mCursor.col * this->mCellW;
-		const qreal y = this->mPaddingY + this->mCursor.row * this->mCellH;
-		const qreal w = std::max<int>(1, cell.width) * this->mCellW;
-
-		QString shape = this->mCursorStyle;
-		if (this->mAppCursorShape) {
-			shape = this->mAppCursorShapeValue == VTERM_PROP_CURSORSHAPE_UNDERLINE ? QStringLiteral("underline")
-			      : this->mAppCursorShapeValue == VTERM_PROP_CURSORSHAPE_BAR_LEFT  ? QStringLiteral("bar")
-			                                                                       : QStringLiteral("block");
-		}
-
-		if (shape == QLatin1String("bar")) {
-			p->fillRect(QRectF(x, y, 2, this->mCellH), this->mCursorColor);
-		} else if (shape == QLatin1String("underline")) {
-			p->fillRect(QRectF(x, y + this->mCellH - 2, w, 2), this->mCursorColor);
-		} else if (!focused) {
-			p->setPen(QPen(this->mCursorColor, 1));
-			p->setBrush(Qt::NoBrush);
-			p->drawRect(QRectF(x + 0.5, y + 0.5, w - 1, this->mCellH - 1));
-		} else {
-			p->fillRect(QRectF(x, y, w, this->mCellH), this->mCursorColor);
-			const auto text = cellText(cell);
-			if (!text.isEmpty() && text != QLatin1String(" ")) {
-				p->setFont(cell.attrs.bold ? bold : this->mFont);
-				p->setPen(this->mBackground);
-				p->drawText(QPointF(x, y + this->mAscent), text);
-			}
-		}
-	}
-}
-
-// ---- keyboard ---------------------------------------------------------------
-
-int TerminalItem::vtermMods(Qt::KeyboardModifiers m) {
-	int mod = VTERM_MOD_NONE;
-	if (m & Qt::ShiftModifier) mod |= VTERM_MOD_SHIFT;
-	if (m & Qt::AltModifier) mod |= VTERM_MOD_ALT;
-	if (m & Qt::ControlModifier) mod |= VTERM_MOD_CTRL;
-	return mod;
-}
-
-void TerminalItem::sendText(const QString& text) {
-	this->mPty.write(text.toUtf8());
-}
-
-void TerminalItem::keyPressEvent(QKeyEvent* e) {
-	const auto m = e->modifiers();
-	const int key = e->key();
-	const bool ctrl = m & Qt::ControlModifier;
-	const bool shift = m & Qt::ShiftModifier;
-
-	switch (key) {
-	case Qt::Key_Shift:
-	case Qt::Key_Control:
-	case Qt::Key_Alt:
-	case Qt::Key_AltGr:
-	case Qt::Key_Meta:
-	case Qt::Key_Super_L:
-	case Qt::Key_Super_R:
-	case Qt::Key_CapsLock:
-	case Qt::Key_NumLock:
-	case Qt::Key_ScrollLock: e->ignore(); return;
-	default: break;
-	}
-
-	// app shortcuts
-	if (shift && !ctrl && key == Qt::Key_Insert) { this->pasteClipboard(); e->accept(); return; }
-	if (ctrl && !shift && key == Qt::Key_Insert) { this->copySelection(); e->accept(); return; }
-	if (shift && !ctrl && key == Qt::Key_PageUp) { this->setScrollOffset(this->mScrollOffset + this->mRows - 1); emit this->scrolledByUser(); e->accept(); return; }
-	if (shift && !ctrl && key == Qt::Key_PageDown) { this->setScrollOffset(this->mScrollOffset - (this->mRows - 1)); emit this->scrolledByUser(); e->accept(); return; }
-
-	this->clearSelection();
-	this->setScrollOffset(0);
-	this->mBlinkOn = true;
-
-	const int mod = vtermMods(m);
-	VTermKey vkey = VTERM_KEY_NONE;
-	int vmod = mod;
-	switch (key) {
-	case Qt::Key_Return:
-	case Qt::Key_Enter: vkey = VTERM_KEY_ENTER; break;
-	case Qt::Key_Tab: vkey = VTERM_KEY_TAB; break;
-	case Qt::Key_Backtab:
-		vkey = VTERM_KEY_TAB;
-		vmod |= VTERM_MOD_SHIFT;
-		break;
-	case Qt::Key_Backspace: vkey = VTERM_KEY_BACKSPACE; break;
-	case Qt::Key_Escape: vkey = VTERM_KEY_ESCAPE; break;
-	case Qt::Key_Up: vkey = VTERM_KEY_UP; break;
-	case Qt::Key_Down: vkey = VTERM_KEY_DOWN; break;
-	case Qt::Key_Left: vkey = VTERM_KEY_LEFT; break;
-	case Qt::Key_Right: vkey = VTERM_KEY_RIGHT; break;
-	case Qt::Key_Insert: vkey = VTERM_KEY_INS; break;
-	case Qt::Key_Delete: vkey = VTERM_KEY_DEL; break;
-	case Qt::Key_Home: vkey = VTERM_KEY_HOME; break;
-	case Qt::Key_End: vkey = VTERM_KEY_END; break;
-	case Qt::Key_PageUp: vkey = VTERM_KEY_PAGEUP; break;
-	case Qt::Key_PageDown: vkey = VTERM_KEY_PAGEDOWN; break;
-	default:
-		if (key >= Qt::Key_F1 && key <= Qt::Key_F35) vkey = static_cast<VTermKey>(VTERM_KEY_FUNCTION(key - Qt::Key_F1 + 1));
-		break;
-	}
-
-	if (vkey != VTERM_KEY_NONE) {
-		vterm_keyboard_key(this->mVt, vkey, static_cast<VTermModifier>(vmod));
-		e->accept();
-		return;
-	}
-
-	if (ctrl && key == Qt::Key_Space) {
-		this->mPty.write(QByteArray(1, '\0'));
-		e->accept();
-		return;
-	}
-
-	if (ctrl && key >= 0x20 && key <= 0x7e) {
-		uint32_t c = static_cast<uint32_t>(key);
-		if (c >= 'A' && c <= 'Z' && !shift) c += 32;
-		vterm_keyboard_unichar(this->mVt, c, static_cast<VTermModifier>(mod));
-		e->accept();
-		return;
-	}
-
-	const auto text = e->text();
-	if (!text.isEmpty() && text.at(0).unicode() >= 0x20 && text.at(0).unicode() != 0x7f) {
-		for (const auto cp: text.toUcs4()) {
-			vterm_keyboard_unichar(this->mVt, cp, static_cast<VTermModifier>(mod & ~VTERM_MOD_SHIFT));
-		}
-		e->accept();
-		return;
-	}
-
-	e->ignore();
-}
-
-void TerminalItem::focusInEvent(QFocusEvent* /*event*/) {
-	this->mBlinkOn = true;
-	this->update();
-}
-
-void TerminalItem::focusOutEvent(QFocusEvent* /*event*/) {
-	this->update();
-}
-
-// ---- mouse & selection ---------------------------------------------------------
-
-TerminalItem::AbsPos TerminalItem::posFromPoint(const QPointF& p) const {
-	const int col = std::clamp(static_cast<int>(std::floor((p.x() - this->mPaddingX) / this->mCellW)), 0, this->mCols - 1);
-	const int row = std::clamp(static_cast<int>(std::floor((p.y() - this->mPaddingY) / this->mCellH)), 0, this->mRows - 1);
-	return {this->absLineOf(row), col};
-}
-
-bool TerminalItem::isSelected(qint64 absLine, int col) const {
-	if (!this->mHasSelection) return false;
-	auto a = this->mSelAnchor;
-	auto b = this->mSelHead;
-	if (b < a) std::swap(a, b);
-	const AbsPos here {absLine, col};
-	return !(here < a) && !(b < here);
-}
-
-void TerminalItem::clearSelection() {
-	if (!this->mHasSelection && !this->mSelecting) return;
-	this->mHasSelection = false;
-	this->mSelecting = false;
-	this->update();
+bool TerminalItem::altScreen() const {
+	GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+	return screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
 }
 
 void TerminalItem::setScrollOffset(int v) {
-	v = std::clamp(v, 0, static_cast<int>(this->mScrollback.size()));
-	if (v == this->mScrollOffset) return;
-	this->mScrollOffset = v;
+	v = std::clamp(v, 0, this->scrollbackCount());
+	if (v == this->scrollOffset()) return;
+	GhosttyTerminalScrollViewport target {};
+	target.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW;
+	target.value.row = static_cast<size_t>(this->historyRows() - v);
+	ghostty_terminal_scroll_viewport(this->mTerm, target);
+	this->mCachedOffset = this->scrollOffset();
 	this->update();
 	emit this->scrollChanged();
+}
+
+// Called after the terminal changed: QML hears about history, offset and screen changes.
+void TerminalItem::refreshScrollState() {
+	const bool alt = this->altScreen();
+	bool changed = false;
+	if (alt != this->mCachedAlt) {
+		this->mCachedAlt = alt;
+		this->clearSelection();
+		changed = true;
+	}
+	// While the user reads history the view stays on its lines; it must not drift past the limit.
+	if (this->scrollOffset() > this->scrollbackCount()) this->setScrollOffset(this->scrollbackCount());
+
+	const int history = this->scrollbackCount();
+	const int offset = this->scrollOffset();
+	if (changed || history != this->mCachedScrollback || offset != this->mCachedOffset) {
+		this->mCachedScrollback = history;
+		this->mCachedOffset = offset;
+		this->scheduleScrollChanged();
+	}
 }
 
 // Output can push thousands of lines a second; QML hears about it once per event-loop turn.
@@ -776,18 +547,48 @@ void TerminalItem::scheduleScrollChanged() {
 	}, Qt::QueuedConnection);
 }
 
-QString TerminalItem::selectedText() const {
-	if (!this->mHasSelection) return {};
-	auto a = this->mSelAnchor;
-	auto b = this->mSelHead;
-	if (b < a) std::swap(a, b);
-	QStringList lines;
-	for (qint64 l = a.line; l <= b.line; l++) {
-		const int from = l == a.line ? a.col : 0;
-		const int to = l == b.line ? b.col : this->mCols - 1;
-		lines << this->lineText(l, from, to);
+// ---- text -------------------------------------------------------------------
+
+QString TerminalItem::rowText(GhosttyPointTag tag, uint32_t y) const {
+	QString out;
+	for (int x = 0; x < this->mCols; x++) {
+		GhosttyGridRef ref {};
+		if (ghostty_terminal_grid_ref(this->mTerm, point(tag, x, static_cast<int>(y)), &ref) != GHOSTTY_SUCCESS) break;
+		GhosttyCell cell = 0;
+		ghostty_grid_ref_cell(&ref, &cell);
+		GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+		ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+		if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) continue;
+
+		uint32_t codepoints[16];
+		size_t count = 0;
+		if (ghostty_grid_ref_graphemes(&ref, codepoints, 16, &count) == GHOSTTY_SUCCESS && count > 0) {
+			out += QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(count));
+		} else {
+			out += QLatin1Char(' ');
+		}
 	}
-	return lines.join('\n');
+	while (out.endsWith(QLatin1Char(' '))) out.chop(1);
+	return out;
+}
+
+QString TerminalItem::screenText() const {
+	QStringList rows;
+	for (int r = 0; r < this->mRows; r++) rows << this->rowText(GHOSTTY_POINT_TAG_ACTIVE, static_cast<uint32_t>(r));
+	return rows.join('\n');
+}
+
+QString TerminalItem::formatSelection(const GhosttySelection& selection) const {
+	if (ghostty_formatter_set(this->mFormatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection) != GHOSTTY_SUCCESS) return {};
+	uint8_t* buf = nullptr;
+	size_t len = 0;
+	QString text;
+	if (ghostty_formatter_format_alloc(this->mFormatter, nullptr, &buf, &len) == GHOSTTY_SUCCESS) {
+		text = QString::fromUtf8(reinterpret_cast<const char*>(buf), static_cast<qsizetype>(len));
+		ghostty_free(nullptr, buf, len);
+	}
+	ghostty_formatter_set(this->mFormatter, GHOSTTY_FORMATTER_OPT_SELECTION, nullptr);
+	return text;
 }
 
 QString TerminalItem::currentDirectory() const {
@@ -795,41 +596,71 @@ QString TerminalItem::currentDirectory() const {
 	return QFileInfo(QStringLiteral("/proc/%1/cwd").arg(this->mPty.pid())).symLinkTarget();
 }
 
-// "All" runs from the oldest history line to the last line with text, so no trailing blank rows come along.
-TerminalItem::AbsPos TerminalItem::firstHistoryPos() const {
-	return {this->mSbTotal - static_cast<qint64>(this->mScrollback.size()), 0};
+// ---- selection ----------------------------------------------------------------
+
+bool TerminalItem::hasSelection() const {
+	GhosttySelection selection {};
+	return ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS;
 }
 
-TerminalItem::AbsPos TerminalItem::lastTextPos() const {
-	qint64 last = this->mSbTotal + this->mRows - 1;
-	while (last > this->mSbTotal && this->lineText(last, 0, this->mCols - 1).isEmpty()) last--;
-	return {last, this->mCols - 1};
+QString TerminalItem::selectedText() const {
+	GhosttySelection selection {};
+	if (ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) != GHOSTTY_SUCCESS) return {};
+	return this->formatSelection(selection);
 }
 
-void TerminalItem::copyAll() {
-	const auto a = this->firstHistoryPos();
-	const auto b = this->lastTextPos();
-	QStringList lines;
-	for (qint64 l = a.line; l <= b.line; l++) lines << this->lineText(l, 0, this->mCols - 1);
-	const auto text = lines.join('\n');
-	QGuiApplication::clipboard()->setText(text);
-	QGuiApplication::clipboard()->setText(text, QClipboard::Selection);
+void TerminalItem::setSelection(const GhosttySelection& selection) {
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
+	this->update();
+}
+
+void TerminalItem::clearSelection() {
+	this->mSelecting = false;
+	if (!this->hasSelection()) return;
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+	this->update();
+}
+
+void TerminalItem::setPrimarySelectionText() {
+	const auto text = this->selectedText();
+	if (!text.isEmpty()) QGuiApplication::clipboard()->setText(text, QClipboard::Selection);
+}
+
+// "All" runs from the oldest history line shown to the last line with text, so no blank rows
+// at the bottom come along.
+bool TerminalItem::allSelection(GhosttySelection* out) const {
+	int last = this->mRows - 1;
+	while (last > 0 && this->rowText(GHOSTTY_POINT_TAG_ACTIVE, static_cast<uint32_t>(last)).isEmpty()) last--;
+	const int hidden = this->historyRows() - this->scrollbackCount();
+
+	GhosttySelection selection {};
+	if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, 0, hidden), &selection.start) != GHOSTTY_SUCCESS) return false;
+	if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_ACTIVE, this->mCols - 1, last), &selection.end) != GHOSTTY_SUCCESS) return false;
+	*out = selection;
+	return true;
 }
 
 void TerminalItem::selectAll() {
-	this->mSelAnchor = this->firstHistoryPos();
-	this->mSelHead = this->lastTextPos();
-	this->mHasSelection = true;
+	GhosttySelection selection {};
+	if (!this->allSelection(&selection)) return;
 	this->mSelecting = false;
-	QGuiApplication::clipboard()->setText(this->selectedText(), QClipboard::Selection);
-	this->update();
+	this->setSelection(selection);
+	this->setPrimarySelectionText();
+}
+
+void TerminalItem::copyAll() {
+	GhosttySelection selection {};
+	if (!this->allSelection(&selection)) return;
+	const auto text = this->formatSelection(selection);
+	QGuiApplication::clipboard()->setText(text);
+	QGuiApplication::clipboard()->setText(text, QClipboard::Selection);
 }
 
 // Like Ghostty's clear: history and screen go, the prompt stays. A shell waiting at its
 // prompt gets Ctrl+L and redraws the whole prompt itself; anything else keeps the
 // cursor's line, moved to the top. Full-screen apps own their screen, so nothing happens there.
 void TerminalItem::clearScreen() {
-	if (this->mAltScreen || !this->mVt) return;
+	if (this->altScreen()) return;
 	this->setScrollOffset(0);
 	this->clearSelection();
 
@@ -837,18 +668,19 @@ void TerminalItem::clearScreen() {
 	const auto exe = QFileInfo(QFileInfo(QStringLiteral("/proc/%1/exe").arg(this->mPty.pid())).symLinkTarget()).fileName();
 	const bool atPrompt = shells.contains(exe) && this->mPty.idleInForeground();
 
+	QByteArray seq;
 	if (!atPrompt) {
-		const int row = this->mCursor.row;
-		const int col = this->mCursor.col;
-		QByteArray seq;
+		uint16_t row = 0;
+		uint16_t col = 0;
+		ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &row);
+		ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_CURSOR_X, &col);
 		if (row > 0) seq += "\x1b[" + QByteArray::number(row) + "S"; // cursor line to the top
 		seq += "\x1b[2;1H\x1b[J";                                       // everything below it
 		seq += "\x1b[1;" + QByteArray::number(col + 1) + "H";
-		vterm_input_write(this->mVt, seq.constData(), static_cast<size_t>(seq.size()));
 	}
-
-	this->mScrollback.clear();
-	this->scheduleScrollChanged();
+	seq += "\x1b[3J"; // the history
+	this->writeToTerminal(seq);
+	this->refreshScrollState();
 	this->update();
 
 	if (atPrompt) this->mPty.write(QByteArrayLiteral("\x0c"));
@@ -860,48 +692,403 @@ void TerminalItem::copySelection() {
 	QGuiApplication::clipboard()->setText(text);
 }
 
-void TerminalItem::pasteClipboard() {
-	auto text = QGuiApplication::clipboard()->text();
-	if (text.isEmpty()) return;
-	text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-	text.replace('\n', '\r');
-	this->setScrollOffset(0);
-	vterm_keyboard_start_paste(this->mVt); // writes the bracket only if the app asked for it
-	this->mPty.write(text.toUtf8());
-	vterm_keyboard_end_paste(this->mVt);
+bool TerminalItem::modeEnabled(GhosttyMode mode) const {
+	GhosttyTerminalModeConfig config {};
+	config.mode = mode;
+	if (ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MODE, &config) != GHOSTTY_SUCCESS) return false;
+	return config.value;
 }
 
-bool TerminalItem::forwardMouse(QMouseEvent* e, bool pressed, bool isMove) {
-	if (this->mMouseMode == VTERM_PROP_MOUSE_NONE || (e->modifiers() & Qt::ShiftModifier)) return false;
+// Brackets the text if the app asked for bracketed paste; control bytes that could end the paste are dropped.
+void TerminalItem::pasteText(QString text) {
+	if (text.isEmpty()) return;
+	text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+	auto data = text.toUtf8();
+	const bool bracketed = this->modeEnabled(GHOSTTY_MODE_BRACKETED_PASTE);
 
-	const auto p = this->posFromPoint(e->position());
-	const int row = static_cast<int>(p.line - this->mSbTotal);
-	const auto mods = static_cast<VTermModifier>(vtermMods(e->modifiers()));
-	vterm_mouse_move(this->mVt, row, p.col, mods);
-	if (!isMove) {
-		int button = 0;
-		switch (e->button()) {
-		case Qt::LeftButton: button = 1; break;
-		case Qt::MiddleButton: button = 2; break;
-		case Qt::RightButton: button = 3; break;
-		default: break;
+	size_t needed = 0;
+	ghostty_paste_encode(data.data(), static_cast<size_t>(data.size()), bracketed, nullptr, 0, &needed);
+	if (needed == 0) return;
+	QByteArray out(static_cast<qsizetype>(needed), '\0');
+	size_t written = 0;
+	if (ghostty_paste_encode(data.data(), static_cast<size_t>(data.size()), bracketed, reinterpret_cast<uint8_t*>(out.data()), needed, &written) != GHOSTTY_SUCCESS) return;
+	out.truncate(static_cast<qsizetype>(written));
+	this->setScrollOffset(0);
+	this->mPty.write(out);
+}
+
+void TerminalItem::pasteClipboard() {
+	this->pasteText(QGuiApplication::clipboard()->text());
+}
+
+// ---- painting ---------------------------------------------------------------
+
+void TerminalItem::paint(QPainter* p) {
+	ghostty_render_state_update(this->mRender, this->mTerm);
+
+	auto colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
+	ghostty_render_state_get(this->mRender, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
+	const QColor defaultBg = fromRgb(colors.background);
+	const QColor defaultFg = fromRgb(colors.foreground);
+
+	p->setRenderHint(QPainter::TextAntialiasing, true);
+	p->fillRect(QRectF(0, 0, this->width(), this->height()), defaultBg);
+
+	QFont bold = this->mFont;
+	bold.setBold(true);
+	QFont italic = this->mFont;
+	italic.setItalic(true);
+	QFont boldItalic = bold;
+	boldItalic.setItalic(true);
+
+	auto cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
+	ghostty_render_state_get(this->mRender, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
+
+	struct Cell {
+		QString text;
+		QColor fg;
+		QColor bg;
+		GhosttyStyle style {};
+		int width = 1;
+	};
+	std::vector<Cell> row(static_cast<size_t>(this->mCols));
+	Cell cursorCell;
+
+	ghostty_render_state_get(this->mRender, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &this->mRowIter);
+	for (int r = 0; r < this->mRows && ghostty_render_state_row_iterator_next(this->mRowIter); r++) {
+		const qreal y = this->mPaddingY + r * this->mCellH;
+
+		auto rowSelection = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
+		const bool hasSelection = ghostty_render_state_row_get(this->mRowIter, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &rowSelection) == GHOSTTY_SUCCESS;
+		ghostty_render_state_row_get(this->mRowIter, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &this->mRowCells);
+
+		int c = 0;
+		for (; c < this->mCols && ghostty_render_state_row_cells_next(this->mRowCells); c++) {
+			auto& cell = row[static_cast<size_t>(c)];
+			GhosttyCell raw = 0;
+			ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw);
+			GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+			ghostty_cell_get(raw, GHOSTTY_CELL_DATA_WIDE, &wide);
+			cell.width = wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : 1;
+
+			cell.style = {};
+			ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &cell.style);
+			GhosttyColorRgb rgb {};
+			cell.fg = ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &rgb) == GHOSTTY_SUCCESS ? fromRgb(rgb) : defaultFg;
+			cell.bg = ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &rgb) == GHOSTTY_SUCCESS ? fromRgb(rgb) : defaultBg;
+			if (cell.style.flags & GHOSTTY_STYLE_FLAG_INVERSE) std::swap(cell.fg, cell.bg);
+			if (cell.style.flags & GHOSTTY_STYLE_FLAG_FAINT) cell.fg = mix(cell.bg, cell.fg, 0.6);
+			if (hasSelection && c >= rowSelection.start_x && c <= rowSelection.end_x) {
+				cell.bg = this->mSelectionColor;
+				cell.fg = this->mSelectionText;
+			}
+
+			cell.text.clear();
+			if (wide != GHOSTTY_CELL_WIDE_SPACER_TAIL && wide != GHOSTTY_CELL_WIDE_SPACER_HEAD
+			    && !(cell.style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE)) {
+				uint32_t codepoints[16];
+				GhosttyCodepointBuffer graphemes {codepoints, 16, 0};
+				const auto result = ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &graphemes);
+				if ((result == GHOSTTY_SUCCESS || result == GHOSTTY_OUT_OF_SPACE) && graphemes.len > 0) {
+					cell.text = QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(std::min<size_t>(graphemes.len, 16)));
+				}
+			}
 		}
-		if (button) vterm_mouse_button(this->mVt, button, pressed, mods);
+		for (; c < this->mCols; c++) row[static_cast<size_t>(c)] = Cell {{}, defaultFg, defaultBg, {}, 1};
+
+		if (cursor.viewport_has_value && cursor.viewport_y == r && cursor.viewport_x < this->mCols) {
+			cursorCell = row[cursor.viewport_x];
+		}
+
+		// backgrounds, merged into runs
+		for (int x = 0; x < this->mCols;) {
+			const auto bg = row[static_cast<size_t>(x)].bg;
+			int end = x + 1;
+			while (end < this->mCols && row[static_cast<size_t>(end)].bg == bg) end++;
+			if (bg != defaultBg) {
+				p->fillRect(QRectF(this->mPaddingX + x * this->mCellW, y, (end - x) * this->mCellW, this->mCellH), bg);
+			}
+			x = end;
+		}
+
+		// glyphs and decorations
+		for (int x = 0; x < this->mCols; x++) {
+			const auto& cell = row[static_cast<size_t>(x)];
+			const qreal cx = this->mPaddingX + x * this->mCellW;
+			const qreal w = cell.width * this->mCellW;
+			const auto flags = cell.style.flags;
+
+			if (!cell.text.isEmpty() && cell.text != QLatin1String(" ")) {
+				const bool isBold = flags & GHOSTTY_STYLE_FLAG_BOLD;
+				const bool isItalic = flags & GHOSTTY_STYLE_FLAG_ITALIC;
+				p->setFont(isBold ? (isItalic ? boldItalic : bold) : (isItalic ? italic : this->mFont));
+				p->setPen(cell.fg);
+				p->drawText(QPointF(cx, y + this->mAscent), cell.text);
+			}
+
+			const int underline = GHOSTTY_STYLE_UNDERLINE(cell.style);
+			if (underline != GHOSTTY_SGR_UNDERLINE_NONE) {
+				QColor color = cell.fg;
+				if (cell.style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB) color = fromRgb(cell.style.underline_color.value.rgb);
+				else if (cell.style.underline_color.tag == GHOSTTY_STYLE_COLOR_PALETTE) color = fromRgb(colors.palette[cell.style.underline_color.value.palette]);
+				const qreal uy = std::min(y + this->mAscent + 1.5, y + this->mCellH - 1);
+				QPen pen(color, 1);
+				if (underline == GHOSTTY_SGR_UNDERLINE_DOTTED) pen.setStyle(Qt::DotLine);
+				else if (underline == GHOSTTY_SGR_UNDERLINE_DASHED) pen.setStyle(Qt::DashLine);
+				p->setPen(pen);
+				if (underline == GHOSTTY_SGR_UNDERLINE_CURLY) {
+					QPainterPath wave;
+					wave.moveTo(cx, uy);
+					for (qreal dx = 0; dx < w; dx += 2) wave.lineTo(cx + dx + 2, uy + ((static_cast<int>(dx / 2) % 2) ? -1 : 1));
+					p->setRenderHint(QPainter::Antialiasing, true);
+					p->drawPath(wave);
+					p->setRenderHint(QPainter::Antialiasing, false);
+				} else {
+					p->drawLine(QPointF(cx, uy), QPointF(cx + w, uy));
+					if (underline == GHOSTTY_SGR_UNDERLINE_DOUBLE) p->drawLine(QPointF(cx, uy + 2), QPointF(cx + w, uy + 2));
+				}
+			}
+			if (flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) {
+				p->setPen(cell.fg);
+				const qreal sy = y + this->mCellH / 2;
+				p->drawLine(QPointF(cx, sy), QPointF(cx + w, sy));
+			}
+			if (flags & GHOSTTY_STYLE_FLAG_OVERLINE) {
+				p->setPen(cell.fg);
+				p->drawLine(QPointF(cx, y + 0.5), QPointF(cx + w, y + 0.5));
+			}
+		}
 	}
+
+	// cursor
+	this->mCursorBlinking = cursor.blinking;
+	const bool focused = this->hasActiveFocus();
+	if (cursor.visible && cursor.viewport_has_value && (!cursor.blinking || !focused || this->mBlinkOn)) {
+		int col = cursor.viewport_x;
+		int width = cursorCell.width;
+		if (cursor.wide_tail && col > 0) {
+			col--;
+			width = 2;
+		}
+		const qreal x = this->mPaddingX + col * this->mCellW;
+		const qreal y = this->mPaddingY + cursor.viewport_y * this->mCellH;
+		const qreal w = width * this->mCellW;
+		const QColor color = colors.cursor_has_value ? fromRgb(colors.cursor) : this->mCursorColor;
+
+		switch (cursor.visual_style) {
+		case GHOSTTY_CURSOR_STYLE_BAR: p->fillRect(QRectF(x, y, 2, this->mCellH), color); break;
+		case GHOSTTY_CURSOR_STYLE_UNDERLINE: p->fillRect(QRectF(x, y + this->mCellH - 2, w, 2), color); break;
+		default:
+			if (!focused || cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW) {
+				p->setPen(QPen(color, 1));
+				p->setBrush(Qt::NoBrush);
+				p->drawRect(QRectF(x + 0.5, y + 0.5, w - 1, this->mCellH - 1));
+			} else {
+				p->fillRect(QRectF(x, y, w, this->mCellH), color);
+				if (!cursorCell.text.isEmpty() && cursorCell.text != QLatin1String(" ")) {
+					p->setFont(cursorCell.style.flags & GHOSTTY_STYLE_FLAG_BOLD ? bold : this->mFont);
+					p->setPen(defaultBg);
+					p->drawText(QPointF(x, y + this->mAscent), cursorCell.text);
+				}
+			}
+			break;
+		}
+	}
+
+	ghostty_render_state_clean(this->mRender);
+}
+
+// ---- keyboard ---------------------------------------------------------------
+
+void TerminalItem::sendText(const QString& text) {
+	this->mPty.write(text.toUtf8());
+}
+
+// Encodes a key for the app the way it asked for (legacy xterm sequences, or the Kitty keyboard protocol).
+bool TerminalItem::sendKey(QKeyEvent* e, GhosttyKeyAction action) {
+	const auto m = e->modifiers();
+	auto info = keyInfo(e->key(), m & Qt::KeypadModifier);
+	GhosttyMods mods = modsOf(m);
+	if (e->key() == Qt::Key_Backtab) mods |= GHOSTTY_MODS_SHIFT;
+
+	// The text the key types without Ctrl or Alt applied; control characters are left to the key code.
+	const auto text = e->text();
+	QString typed;
+	if (!text.isEmpty() && text.at(0).unicode() >= 0x20 && text.at(0).unicode() != 0x7f) {
+		typed = text;
+	} else if (e->key() >= 0x20 && e->key() <= 0x7e) {
+		const auto ch = QChar(e->key());
+		typed = (mods & GHOSTTY_MODS_SHIFT) ? ch.toUpper() : ch.toLower();
+	}
+	if (info.key == GHOSTTY_KEY_UNIDENTIFIED && typed.isEmpty()) return false;
+	if (info.unshifted == 0 && !typed.isEmpty() && !(mods & GHOSTTY_MODS_SHIFT)) info.unshifted = typed.toUcs4().value(0);
+
+	this->mKeyText = typed.toUtf8();
+	ghostty_key_event_set_action(this->mKeyEvent, action);
+	ghostty_key_event_set_key(this->mKeyEvent, info.key);
+	ghostty_key_event_set_mods(this->mKeyEvent, mods);
+	ghostty_key_event_set_consumed_mods(this->mKeyEvent, !typed.isEmpty() ? (mods & GHOSTTY_MODS_SHIFT) : 0);
+	ghostty_key_event_set_composing(this->mKeyEvent, false);
+	ghostty_key_event_set_utf8(this->mKeyEvent, GhosttyString {reinterpret_cast<const uint8_t*>(this->mKeyText.constData()), static_cast<size_t>(this->mKeyText.size())});
+	ghostty_key_event_set_unshifted_codepoint(this->mKeyEvent, info.unshifted);
+
+	ghostty_key_encoder_set_from_terminal(this->mKeyEncoder, this->mTerm);
+	uint8_t buf[128];
+	size_t written = 0;
+	if (ghostty_key_encoder_encode(this->mKeyEncoder, this->mKeyEvent, buf, sizeof(buf), &written) != GHOSTTY_SUCCESS) return false;
+	if (written > 0) this->mPty.write(QByteArray(reinterpret_cast<const char*>(buf), static_cast<qsizetype>(written)));
+	return true;
+}
+
+void TerminalItem::sendKeyCode(GhosttyKey key, GhosttyMods mods) {
+	this->mKeyText.clear();
+	ghostty_key_event_set_action(this->mKeyEvent, GHOSTTY_KEY_ACTION_PRESS);
+	ghostty_key_event_set_key(this->mKeyEvent, key);
+	ghostty_key_event_set_mods(this->mKeyEvent, mods);
+	ghostty_key_event_set_consumed_mods(this->mKeyEvent, 0);
+	ghostty_key_event_set_utf8(this->mKeyEvent, GhosttyString {nullptr, 0});
+	ghostty_key_event_set_unshifted_codepoint(this->mKeyEvent, 0);
+	ghostty_key_encoder_set_from_terminal(this->mKeyEncoder, this->mTerm);
+	uint8_t buf[64];
+	size_t written = 0;
+	if (ghostty_key_encoder_encode(this->mKeyEncoder, this->mKeyEvent, buf, sizeof(buf), &written) == GHOSTTY_SUCCESS && written > 0) {
+		this->mPty.write(QByteArray(reinterpret_cast<const char*>(buf), static_cast<qsizetype>(written)));
+	}
+}
+
+void TerminalItem::keyPressEvent(QKeyEvent* e) {
+	const auto m = e->modifiers();
+	const int key = e->key();
+	const bool ctrl = m & Qt::ControlModifier;
+	const bool shift = m & Qt::ShiftModifier;
+
+	if (isModifierKey(key)) { e->ignore(); return; }
+
+	// app shortcuts
+	if (shift && !ctrl && key == Qt::Key_Insert) { this->pasteClipboard(); e->accept(); return; }
+	if (ctrl && !shift && key == Qt::Key_Insert) { this->copySelection(); e->accept(); return; }
+	if (shift && !ctrl && key == Qt::Key_PageUp) { this->setScrollOffset(this->scrollOffset() + this->mRows - 1); emit this->scrolledByUser(); e->accept(); return; }
+	if (shift && !ctrl && key == Qt::Key_PageDown) { this->setScrollOffset(this->scrollOffset() - (this->mRows - 1)); emit this->scrolledByUser(); e->accept(); return; }
+
+	this->clearSelection();
+	this->setScrollOffset(0);
+	this->mBlinkOn = true;
+
+	if (this->sendKey(e, e->isAutoRepeat() ? GHOSTTY_KEY_ACTION_REPEAT : GHOSTTY_KEY_ACTION_PRESS)) {
+		this->mKeysDown.insert(key);
+		e->accept();
+		return;
+	}
+	e->ignore();
+}
+
+// Only apps using the Kitty keyboard protocol hear releases; for the rest this writes nothing.
+void TerminalItem::keyReleaseEvent(QKeyEvent* e) {
+	if (e->isAutoRepeat() || !this->mKeysDown.remove(e->key())) { e->ignore(); return; }
+	this->sendKey(e, GHOSTTY_KEY_ACTION_RELEASE);
+	e->accept();
+}
+
+void TerminalItem::focusInEvent(QFocusEvent* /*event*/) {
+	this->mBlinkOn = true;
+	if (this->modeEnabled(GHOSTTY_MODE_FOCUS_EVENT)) {
+		uint8_t buf[8];
+		size_t written = 0;
+		if (ghostty_focus_encode(GHOSTTY_FOCUS_GAINED, buf, sizeof(buf), &written) == GHOSTTY_SUCCESS) {
+			this->mPty.write(QByteArray(reinterpret_cast<const char*>(buf), static_cast<qsizetype>(written)));
+		}
+	}
+	this->update();
+}
+
+void TerminalItem::focusOutEvent(QFocusEvent* /*event*/) {
+	this->mKeysDown.clear();
+	if (this->modeEnabled(GHOSTTY_MODE_FOCUS_EVENT)) {
+		uint8_t buf[8];
+		size_t written = 0;
+		if (ghostty_focus_encode(GHOSTTY_FOCUS_LOST, buf, sizeof(buf), &written) == GHOSTTY_SUCCESS) {
+			this->mPty.write(QByteArray(reinterpret_cast<const char*>(buf), static_cast<qsizetype>(written)));
+		}
+	}
+	this->update();
+}
+
+// ---- mouse & selection ---------------------------------------------------------
+
+GhosttyPoint TerminalItem::viewportPoint(const QPointF& p) const {
+	const int col = std::clamp(static_cast<int>(std::floor((p.x() - this->mPaddingX) / this->mCellW)), 0, this->mCols - 1);
+	const int row = std::clamp(static_cast<int>(std::floor((p.y() - this->mPaddingY) / this->mCellH)), 0, this->mRows - 1);
+	return point(GHOSTTY_POINT_TAG_VIEWPORT, col, row);
+}
+
+bool TerminalItem::mouseTracking() const {
+	bool tracking = false;
+	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
+	return tracking;
+}
+
+void TerminalItem::sendMouse(GhosttyMouseAction action, GhosttyMouseButton button, const QPointF& pos, Qt::KeyboardModifiers mods) {
+	ghostty_mouse_encoder_set_from_terminal(this->mMouseEncoder, this->mTerm);
+	auto size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
+	size.screen_width = static_cast<uint32_t>(this->width());
+	size.screen_height = static_cast<uint32_t>(this->height());
+	size.cell_width = static_cast<uint32_t>(this->mCellW);
+	size.cell_height = static_cast<uint32_t>(this->mCellH);
+	size.padding_left = static_cast<uint32_t>(this->mPaddingX);
+	size.padding_top = static_cast<uint32_t>(this->mPaddingY);
+	size.padding_right = static_cast<uint32_t>(std::max(0.0, this->width() - this->mPaddingX - this->mCols * this->mCellW));
+	size.padding_bottom = static_cast<uint32_t>(std::max(0.0, this->height() - this->mPaddingY - this->mRows * this->mCellH));
+	ghostty_mouse_encoder_set(this->mMouseEncoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
+	const bool anyPressed = this->mMouseButtonsDown > 0;
+	ghostty_mouse_encoder_set(this->mMouseEncoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &anyPressed);
+
+	ghostty_mouse_event_set_action(this->mMouseEvent, action);
+	if (button == GHOSTTY_MOUSE_BUTTON_UNKNOWN) ghostty_mouse_event_clear_button(this->mMouseEvent);
+	else ghostty_mouse_event_set_button(this->mMouseEvent, button);
+	ghostty_mouse_event_set_mods(this->mMouseEvent, modsOf(mods));
+	ghostty_mouse_event_set_position(this->mMouseEvent, GhosttyMousePosition {static_cast<float>(pos.x()), static_cast<float>(pos.y())});
+
+	uint8_t buf[64];
+	size_t written = 0;
+	if (ghostty_mouse_encoder_encode(this->mMouseEncoder, this->mMouseEvent, buf, sizeof(buf), &written) == GHOSTTY_SUCCESS && written > 0) {
+		this->mPty.write(QByteArray(reinterpret_cast<const char*>(buf), static_cast<qsizetype>(written)));
+	}
+}
+
+// Apps that turned on mouse reporting get the mouse; Shift keeps it for selecting and the menu.
+bool TerminalItem::forwardMouse(QMouseEvent* e, GhosttyMouseAction action) {
+	if (!this->mouseTracking() || (e->modifiers() & Qt::ShiftModifier)) return false;
+
+	auto buttonOf = [](Qt::MouseButton b) {
+		switch (b) {
+		case Qt::LeftButton: return GHOSTTY_MOUSE_BUTTON_LEFT;
+		case Qt::MiddleButton: return GHOSTTY_MOUSE_BUTTON_MIDDLE;
+		case Qt::RightButton: return GHOSTTY_MOUSE_BUTTON_RIGHT;
+		default: return GHOSTTY_MOUSE_BUTTON_UNKNOWN;
+		}
+	};
+
+	GhosttyMouseButton button = GHOSTTY_MOUSE_BUTTON_UNKNOWN;
+	if (action == GHOSTTY_MOUSE_ACTION_MOTION) {
+		if (e->buttons() & Qt::LeftButton) button = GHOSTTY_MOUSE_BUTTON_LEFT;
+		else if (e->buttons() & Qt::MiddleButton) button = GHOSTTY_MOUSE_BUTTON_MIDDLE;
+		else if (e->buttons() & Qt::RightButton) button = GHOSTTY_MOUSE_BUTTON_RIGHT;
+	} else {
+		button = buttonOf(e->button());
+		if (button == GHOSTTY_MOUSE_BUTTON_UNKNOWN) return true;
+		if (action == GHOSTTY_MOUSE_ACTION_PRESS) this->mMouseButtonsDown++;
+		else this->mMouseButtonsDown = std::max(0, this->mMouseButtonsDown - 1);
+	}
+	this->sendMouse(action, button, e->position(), e->modifiers());
 	return true;
 }
 
 void TerminalItem::mousePressEvent(QMouseEvent* e) {
 	this->forceActiveFocus(Qt::MouseFocusReason);
-	if (this->forwardMouse(e, true, false)) { e->accept(); return; }
+	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_PRESS)) { e->accept(); return; }
 
 	if (e->button() == Qt::MiddleButton) {
-		const auto text = QGuiApplication::clipboard()->text(QClipboard::Selection);
-		if (!text.isEmpty()) {
-			vterm_keyboard_start_paste(this->mVt);
-			this->mPty.write(QString(text).replace('\n', '\r').toUtf8());
-			vterm_keyboard_end_paste(this->mVt);
-		}
+		this->pasteText(QGuiApplication::clipboard()->text(QClipboard::Selection));
 		e->accept();
 		return;
 	}
@@ -914,79 +1101,85 @@ void TerminalItem::mousePressEvent(QMouseEvent* e) {
 
 	if (e->button() != Qt::LeftButton) { e->ignore(); return; }
 
-	const auto p = this->posFromPoint(e->position());
+	GhosttyGridRef ref {};
+	if (ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(e->position()), &ref) != GHOSTTY_SUCCESS) { e->accept(); return; }
 
 	// A press right after a double click is the third click: select the line.
 	if (gLastDoubleClick.isValid()
 	    && gLastDoubleClick.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval()) {
-		this->mSelAnchor = {p.line, 0};
-		this->mSelHead = {p.line, this->mCols - 1};
-		this->mHasSelection = true;
-		this->mSelecting = false;
 		gLastDoubleClick.invalidate();
-		QGuiApplication::clipboard()->setText(this->selectedText(), QClipboard::Selection);
-		this->update();
+		auto options = GHOSTTY_INIT_SIZED(GhosttyTerminalSelectLineOptions);
+		options.ref = ref;
+		GhosttySelection selection {};
+		if (ghostty_terminal_select_line(this->mTerm, &options, &selection) == GHOSTTY_SUCCESS) {
+			this->mSelecting = false;
+			this->setSelection(selection);
+			this->setPrimarySelectionText();
+		}
 		e->accept();
 		return;
 	}
 
-	this->mSelAnchor = p;
-	this->mSelHead = p;
-	this->mHasSelection = false;
-	this->mSelecting = true;
-	this->update();
+	this->clearSelection();
+	ghostty_tracked_grid_ref_free(this->mAnchor);
+	this->mAnchor = nullptr;
+	ghostty_terminal_grid_ref_track(this->mTerm, this->viewportPoint(e->position()), &this->mAnchor);
+	this->mSelecting = this->mAnchor != nullptr;
 	e->accept();
 }
 
 void TerminalItem::mouseMoveEvent(QMouseEvent* e) {
-	if (this->forwardMouse(e, false, true)) { e->accept(); return; }
-	if (!this->mSelecting) return;
-	this->mSelHead = this->posFromPoint(e->position());
-	this->mHasSelection = !(this->mSelHead == this->mSelAnchor);
-	this->update();
+	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_MOTION)) { e->accept(); return; }
+	if (!this->mSelecting || !this->mAnchor) return;
+
+	GhosttySelection selection {};
+	if (ghostty_tracked_grid_ref_snapshot(this->mAnchor, &selection.start) != GHOSTTY_SUCCESS
+	    || ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(e->position()), &selection.end) != GHOSTTY_SUCCESS) {
+		return;
+	}
+	const bool sameCell = selection.start.node == selection.end.node && selection.start.x == selection.end.x
+	                   && selection.start.y == selection.end.y;
+	if (sameCell) {
+		ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+		this->update();
+	} else {
+		this->setSelection(selection);
+	}
 	e->accept();
 }
 
 void TerminalItem::mouseReleaseEvent(QMouseEvent* e) {
-	if (this->forwardMouse(e, false, false)) { e->accept(); return; }
+	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_RELEASE)) { e->accept(); return; }
 	if (e->button() != Qt::LeftButton) return;
 	this->mSelecting = false;
-	if (this->mHasSelection) QGuiApplication::clipboard()->setText(this->selectedText(), QClipboard::Selection);
+	this->setPrimarySelectionText();
 	e->accept();
 }
 
 void TerminalItem::mouseDoubleClickEvent(QMouseEvent* e) {
-	if (this->forwardMouse(e, true, false)) { e->accept(); return; }
+	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_PRESS)) { e->accept(); return; }
 	if (e->button() != Qt::LeftButton) return;
 
-	const auto p = this->posFromPoint(e->position());
-	auto wordAt = [&](int col) {
-		const auto cell = this->cellAtAbs(p.line, col);
-		auto t = cellText(cell);
-		if (cell.chars[0] == WideTail) t = QStringLiteral("x");
-		return isWordChar(t);
-	};
-
-	int start = p.col;
-	int end = p.col;
-	if (wordAt(p.col)) {
-		while (start > 0 && wordAt(start - 1)) start--;
-		while (end < this->mCols - 1 && wordAt(end + 1)) end++;
-	}
-	this->mSelAnchor = {p.line, start};
-	this->mSelHead = {p.line, end};
-	this->mHasSelection = true;
+	GhosttyGridRef ref {};
+	if (ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(e->position()), &ref) != GHOSTTY_SUCCESS) return;
+	auto options = GHOSTTY_INIT_SIZED(GhosttyTerminalSelectWordOptions);
+	options.ref = ref;
+	options.boundary_codepoints = WordBoundaries;
+	options.boundary_codepoints_len = std::size(WordBoundaries);
+	GhosttySelection selection {};
 	this->mSelecting = false;
+	if (ghostty_terminal_select_word(this->mTerm, &options, &selection) == GHOSTTY_SUCCESS) {
+		this->setSelection(selection);
+		this->setPrimarySelectionText();
+	}
 	gLastDoubleClick.start();
-	QGuiApplication::clipboard()->setText(this->selectedText(), QClipboard::Selection);
-	this->update();
 	e->accept();
 }
 
 void TerminalItem::hoverMoveEvent(QHoverEvent* e) {
-	if (this->mMouseMode < VTERM_PROP_MOUSE_MOVE) { e->ignore(); return; }
-	const auto p = this->posFromPoint(e->position());
-	vterm_mouse_move(this->mVt, static_cast<int>(p.line - this->mSbTotal), p.col, static_cast<VTermModifier>(vtermMods(e->modifiers())));
+	if (!this->mouseTracking()) { e->ignore(); return; }
+	// The encoder only reports motion if the app asked for it.
+	this->sendMouse(GHOSTTY_MOUSE_ACTION_MOTION, GHOSTTY_MOUSE_BUTTON_UNKNOWN, e->position(), e->modifiers());
 }
 
 void TerminalItem::wheelEvent(QWheelEvent* e) {
@@ -996,18 +1189,16 @@ void TerminalItem::wheelEvent(QWheelEvent* e) {
 	this->mWheelAccum -= steps * 120;
 
 	const bool force = e->modifiers() & Qt::ShiftModifier;
-	if (this->mMouseMode != VTERM_PROP_MOUSE_NONE && !force) {
-		const auto p = this->posFromPoint(e->position());
-		const auto mods = static_cast<VTermModifier>(vtermMods(e->modifiers()));
-		vterm_mouse_move(this->mVt, static_cast<int>(p.line - this->mSbTotal), p.col, mods);
-		for (int i = 0; i < std::abs(steps); i++) vterm_mouse_button(this->mVt, steps > 0 ? 4 : 5, true, mods);
-	} else if (this->mAltScreen && !force) {
+	if (this->mouseTracking() && !force) {
+		const auto button = steps > 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE;
+		for (int i = 0; i < std::abs(steps); i++) this->sendMouse(GHOSTTY_MOUSE_ACTION_PRESS, button, e->position(), e->modifiers());
+	} else if (this->altScreen() && !force) {
 		// Full-screen apps without mouse support: wheel acts like the arrow keys.
 		for (int i = 0; i < std::abs(steps) * WheelLines; i++) {
-			vterm_keyboard_key(this->mVt, steps > 0 ? VTERM_KEY_UP : VTERM_KEY_DOWN, VTERM_MOD_NONE);
+			this->sendKeyCode(steps > 0 ? GHOSTTY_KEY_ARROW_UP : GHOSTTY_KEY_ARROW_DOWN, 0);
 		}
 	} else {
-		this->setScrollOffset(this->mScrollOffset + steps * WheelLines);
+		this->setScrollOffset(this->scrollOffset() + steps * WheelLines);
 		emit this->scrolledByUser();
 	}
 	e->accept();

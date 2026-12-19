@@ -14,8 +14,8 @@ pkg_check_modules(DQR REQUIRED IMPORTED_TARGET dux-qt-runtime)
 set(STARCH_CONSOLE_SHELL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/quickshell"
     CACHE PATH "Default QML shell directory")
 
-# libvterm is a system dependency (Arch: `libvterm`).
-pkg_check_modules(VTERM REQUIRED IMPORTED_TARGET vterm)
+# libghostty-vt is a system dependency (Arch: `libghostty-vt`).
+pkg_check_modules(GHOSTTY_VT REQUIRED IMPORTED_TARGET libghostty-vt)
 
 add_library(starch-console-core STATIC
     src/consolesettings.cpp
@@ -26,7 +26,7 @@ add_library(starch-console-core STATIC
     src/terminalitem.hpp
 )
 target_include_directories(starch-console-core PUBLIC src)
-target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::VTERM)
+target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT)
 
 add_executable(starch-console src/main.cpp)
 target_compile_definitions(starch-console PRIVATE

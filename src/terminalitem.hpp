@@ -6,13 +6,12 @@
 #include <QQuickPaintedItem>
 #include <QTimer>
 #include <QVariantList>
-#include <deque>
-#include <vector>
-#include <vterm.h>
+#include <QSet>
+#include <ghostty/vt.h>
 
 #include "pty.hpp"
 
-// A terminal screen: libvterm for the emulation, a Pty for the shell,
+// A terminal screen: libghostty-vt for the emulation, a Pty for the shell,
 // painted as a monospace grid.
 class TerminalItem: public QQuickPaintedItem {
 	Q_OBJECT
@@ -53,9 +52,9 @@ public:
 
 	[[nodiscard]] qreal cellWidth() const { return this->mCellW; }
 	[[nodiscard]] qreal cellHeight() const { return this->mCellH; }
-	[[nodiscard]] int scrollbackCount() const { return static_cast<int>(this->mScrollback.size()); }
-	[[nodiscard]] int scrollOffset() const { return this->mScrollOffset; }
-	[[nodiscard]] bool altScreen() const { return this->mAltScreen; }
+	[[nodiscard]] int scrollbackCount() const;
+	[[nodiscard]] int scrollOffset() const;
+	[[nodiscard]] bool altScreen() const;
 	void setScrollOffset(int v);
 
 	[[nodiscard]] QString fontFamily() const { return this->mFontFamily; }
@@ -101,7 +100,7 @@ public:
 	Q_INVOKABLE void copySelection();
 	Q_INVOKABLE void pasteClipboard();
 	Q_INVOKABLE void sendText(const QString& text);
-	Q_INVOKABLE bool hasSelection() const { return this->mHasSelection; }
+	Q_INVOKABLE bool hasSelection() const;
 	Q_INVOKABLE void selectAll();
 	// History and screen to the clipboard and the middle-click selection, without marking anything.
 	Q_INVOKABLE void copyAll();
@@ -133,6 +132,7 @@ protected:
 	void componentComplete() override;
 	void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
 	void keyPressEvent(QKeyEvent* event) override;
+	void keyReleaseEvent(QKeyEvent* event) override;
 	void focusInEvent(QFocusEvent* event) override;
 	void focusOutEvent(QFocusEvent* event) override;
 	void mousePressEvent(QMouseEvent* event) override;
@@ -143,54 +143,56 @@ protected:
 	void wheelEvent(QWheelEvent* event) override;
 
 private:
-	struct Line {
-		std::vector<VTermScreenCell> cells;
-	};
-	struct AbsPos {
-		qint64 line = 0;
-		int col = 0;
-		bool operator<(const AbsPos& o) const { return line != o.line ? line < o.line : col < o.col; }
-		bool operator==(const AbsPos& o) const { return line == o.line && col == o.col; }
-	};
-
-	// libvterm callbacks
-	static int cbDamage(VTermRect rect, void* user);
-	static int cbMoveRect(VTermRect dest, VTermRect src, void* user);
-	static int cbMoveCursor(VTermPos pos, VTermPos oldPos, int visible, void* user);
-	static int cbSetTermProp(VTermProp prop, VTermValue* val, void* user);
-	static int cbBell(void* user);
-	static int cbResize(int rows, int cols, void* user);
-	static int cbPushLine(int cols, const VTermScreenCell* cells, void* user);
-	static int cbPopLine(int cols, VTermScreenCell* cells, void* user);
-	static int cbSbClear(void* user);
-	static void cbOutput(const char* s, size_t len, void* user);
+	// libghostty-vt callbacks
+	static void cbWritePty(GhosttyTerminal terminal, void* user, const uint8_t* data, size_t len);
+	static void cbBell(GhosttyTerminal terminal, void* user);
+	static void cbTitleChanged(GhosttyTerminal terminal, void* user);
+	static bool cbSize(GhosttyTerminal terminal, void* user, GhosttySizeReportSize* out);
 
 	void onPtyData(const QByteArray& bytes);
 	void onPtyFinished(int code);
 	void updateFont();
 	void applyColors();
+	void applyCursorDefaults();
+	void applyScrollbackLimit();
 	void recalcGrid();
 	void ensureStarted();
+	void refreshScrollState();
 	void scheduleScrollChanged();
 	void clearSelection();
+	void setSelection(const GhosttySelection& selection);
+	void writeToTerminal(const QByteArray& bytes);
 
-	[[nodiscard]] QColor resolveColor(const VTermColor& c, bool isForeground) const;
-	[[nodiscard]] VTermScreenCell cellAt(int displayRow, int col) const;
-	[[nodiscard]] VTermScreenCell cellAtAbs(qint64 absLine, int col) const;
-	[[nodiscard]] qint64 absLineOf(int displayRow) const;
-	[[nodiscard]] AbsPos posFromPoint(const QPointF& p) const;
-	[[nodiscard]] bool isSelected(qint64 absLine, int col) const;
-	[[nodiscard]] AbsPos lastTextPos() const;
-	[[nodiscard]] AbsPos firstHistoryPos() const;
-	[[nodiscard]] static QString cellText(const VTermScreenCell& cell);
-	[[nodiscard]] QString lineText(qint64 absLine, int fromCol, int toCol) const;
-	[[nodiscard]] static int vtermMods(Qt::KeyboardModifiers m);
-	[[nodiscard]] bool forwardMouse(QMouseEvent* event, bool pressed, bool isMove);
+	// Lines of history the terminal holds, including lines past scrollbackLines that it has not
+	// dropped yet (it drops whole pages); the view never shows those.
+	[[nodiscard]] int historyRows() const;
+	[[nodiscard]] GhosttyTerminalScrollbar scrollbar() const;
+	[[nodiscard]] bool modeEnabled(GhosttyMode mode) const;
+	[[nodiscard]] bool mouseTracking() const;
+	[[nodiscard]] GhosttyPoint viewportPoint(const QPointF& p) const;
+	[[nodiscard]] QString rowText(GhosttyPointTag tag, uint32_t y) const;
+	[[nodiscard]] QString formatSelection(const GhosttySelection& selection) const;
+	// History and screen up to the last line with text; false if there is nothing.
+	[[nodiscard]] bool allSelection(GhosttySelection* out) const;
+	void setPrimarySelectionText();
+	bool sendKey(QKeyEvent* event, GhosttyKeyAction action);
+	void sendKeyCode(GhosttyKey key, GhosttyMods mods);
+	bool forwardMouse(QMouseEvent* event, GhosttyMouseAction action);
+	void sendMouse(GhosttyMouseAction action, GhosttyMouseButton button, const QPointF& pos, Qt::KeyboardModifiers mods);
+	void pasteText(QString text);
 
 	Pty mPty;
-	VTerm* mVt = nullptr;
-	VTermScreen* mScreen = nullptr;
-	VTermState* mState = nullptr;
+	GhosttyTerminal mTerm = nullptr;
+	GhosttyRenderState mRender = nullptr;
+	GhosttyRenderStateRowIterator mRowIter = nullptr;
+	GhosttyRenderStateRowCells mRowCells = nullptr;
+	GhosttyKeyEncoder mKeyEncoder = nullptr;
+	GhosttyKeyEvent mKeyEvent = nullptr;
+	QByteArray mKeyText; // the key event borrows it
+	GhosttyMouseEncoder mMouseEncoder = nullptr;
+	GhosttyMouseEvent mMouseEvent = nullptr;
+	GhosttyFormatter mFormatter = nullptr;
+	GhosttyColorRgb mBasePalette[256] {};
 
 	QString mFontFamily;
 	qreal mFontSize = 12;
@@ -201,14 +203,9 @@ private:
 
 	QString mCursorStyle = QStringLiteral("block");
 	bool mCursorBlink = true;
-	bool mAppCursorShape = false;
-	int mAppCursorShapeValue = VTERM_PROP_CURSORSHAPE_BLOCK;
-	bool mAppCursorBlinkSet = false;
-	bool mAppCursorBlink = true;
-	bool mCursorVisible = true;
+	bool mCursorBlinking = true; // as the terminal last drew it (apps can change it)
 	bool mBlinkOn = true;
 	QTimer mBlinkTimer;
-	VTermPos mCursor {0, 0};
 
 	int mPaddingX = 2;
 	int mPaddingY = 2;
@@ -222,25 +219,21 @@ private:
 	QString mCommand;
 	QString mWorkingDirectory;
 	QString mTitle;
-	QByteArray mTitleBuffer;
 
 	int mCols = 80;
 	int mRows = 24;
 	bool mStarted = false;
 	bool mComplete = false;
-	bool mAltScreen = false;
-	int mMouseMode = 0;
 
-	std::deque<Line> mScrollback;
 	int mScrollbackMax = 10000;
-	qint64 mSbTotal = 0; // lines ever pushed (minus popped); anchors absolute line ids
-	int mScrollOffset = 0;
+	int mCachedScrollback = 0;
+	int mCachedOffset = 0;
+	bool mCachedAlt = false;
 	bool mScrollSignalPending = false;
 
 	bool mSelecting = false;
-	bool mHasSelection = false;
-	AbsPos mSelAnchor;
-	AbsPos mSelHead;
+	GhosttyTrackedGridRef mAnchor = nullptr; // where a drag selection started
 	int mWheelAccum = 0;
 	int mMouseButtonsDown = 0;
+	QSet<int> mKeysDown; // keys whose press went to the app, so their release can follow
 };
