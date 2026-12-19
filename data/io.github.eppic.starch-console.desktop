@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Starch Console
+GenericName=Terminal
+Comment=Minimal terminal in the Dux look
+Exec=starch-console
+Icon=io.github.eppic.starch-console
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;console;command;prompt;
+StartupNotify=false
+StartupWMClass=io.github.eppic.starch-console

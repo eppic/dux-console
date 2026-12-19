@@ -33,7 +33,17 @@ target_compile_definitions(starch-console PRIVATE
     STARCH_CONSOLE_SHELL_DIR="${STARCH_CONSOLE_SHELL_DIR}")
 target_link_libraries(starch-console PRIVATE starch-console-core PkgConfig::DQR)
 
-install(TARGETS starch-console RUNTIME DESTINATION bin)
+include(GNUInstallDirs)
+install(TARGETS starch-console RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+# The QML UI sits at <prefix>/share/starch-console/quickshell, where the binary looks for it.
+# quickshell/DCommon is a symlink into the submodule, so the real directory is installed instead.
+install(DIRECTORY quickshell/ DESTINATION ${CMAKE_INSTALL_DATADIR}/starch-console/quickshell
+    PATTERN "DCommon" EXCLUDE)
+install(DIRECTORY dux-qml-common/DCommon/ DESTINATION ${CMAKE_INSTALL_DATADIR}/starch-console/quickshell/DCommon)
+install(FILES data/io.github.eppic.starch-console.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/icons/hicolor/scalable/apps/io.github.eppic.starch-console.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
 enable_testing()
 add_subdirectory(tests)
