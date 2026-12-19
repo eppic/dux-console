@@ -15,7 +15,12 @@ FloatingWindow {
 
     readonly property bool showTabs: AppSettings.tabBar === "always" || (AppSettings.tabBar === "multiple" && tabs.count > 1)
     readonly property var currentPane: panes.itemAt(currentIndex)
-    readonly property string currentTitle: tabs.get(currentIndex)?.title ?? ""
+    // ListModel.get() bindings do not notice setProperty(), so the title is refreshed by hand.
+    property string currentTitle: ""
+
+    function refreshTitle() {
+        currentTitle = tabs.get(currentIndex)?.title ?? "";
+    }
 
     function addTab(cwd) {
         tabs.append({
@@ -44,6 +49,7 @@ FloatingWindow {
         if (tabs.count === 0)
             return;
         currentIndex = Math.max(0, Math.min(tabs.count - 1, index));
+        refreshTitle();
         Qt.callLater(() => currentPane?.forceActiveFocus());
     }
 
@@ -187,6 +193,7 @@ FloatingWindow {
                     const i = window.indexOfTab(tabId);
                     if (i >= 0)
                         tabs.setProperty(i, "title", title);
+                    window.refreshTitle();
                 }
                 onExited: window.closeTab(window.indexOfTab(tabId))
             }

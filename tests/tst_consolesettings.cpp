@@ -133,24 +133,14 @@ private slots:
 		QVERIFY(m.contains("gotoTab5"));
 	}
 
-	void allowsCommentsAndTrailingCommas() {
+	void commentsAndTrailingCommasAreInvalidJson() {
 		ConsoleSettings::Values v;
-		const QByteArray doc =
-		    "{\n"
-		    "  // line comment\n"
-		    "  \"tabBar\": \"always\",   // trailing comment\n"
-		    "  /* block\n     comment */\n"
-		    "  \"fontFamily\": \"Mono // not a comment\",\n"
-		    "  \"keybinds\": {\n"
-		    "    \"newTab\": \"Ctrl+T\", /* inline */\n"
-		    "  },\n"
-		    "  \"paddingX\": 3,\n"
-		    "}";
-		QVERIFY(ConsoleSettings::parse(doc, v));
-		QCOMPARE(v.tabBar, QString("always"));
-		QCOMPARE(v.fontFamily, QString("Mono // not a comment"));
-		QCOMPARE(v.keybinds.at("newTab"), QStringList{"Ctrl+T"});
-		QCOMPARE(v.paddingX, 3);
+		QString error;
+		QVERIFY(!ConsoleSettings::parse("{\n  \"fontSize\": 12 // size\n}", v, &error));
+		QVERIFY2(error.contains("line 2"), qPrintable(error));
+		QVERIFY(!ConsoleSettings::parse("{\"fontSize\": 12,}", v));
+		QVERIFY(ConsoleSettings::parse("{\"fontFamily\": \"Mono // x\"}", v));
+		QCOMPARE(v.fontFamily, QString("Mono // x"));
 	}
 
 	void errorMessageNamesTheLine() {
