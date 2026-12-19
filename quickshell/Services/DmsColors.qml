@@ -76,6 +76,12 @@ Singleton {
     readonly property color outlineVariant: role("outline_variant", "#49454f")
     readonly property color inverseSurface: role("inverse_surface", "#e6e0e9")
     readonly property color inverseOnSurface: role("inverse_on_surface", "#322f35")
+    // The active tab is drawn in the card color; making that the terminal background lets
+    // the tab run into the terminal without a seam. Opaque, so it matches exactly.
+    readonly property color cardSurface: terminalBackground
+    readonly property real floatingWindowForegroundAlpha: 1
+    // Tab row behind the tabs: a step lighter than the terminal.
+    readonly property color tabBand: role("surface_container", Qt.lighter(terminalBackground, 1.3))
     readonly property bool isLightMode: !dark
     readonly property bool lightSurfaces: !dark
     readonly property string monoFont: monoFontFamily

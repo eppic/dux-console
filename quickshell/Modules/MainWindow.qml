@@ -100,6 +100,11 @@ FloatingWindow {
         height: Math.max(tabRow.height, Style.windowChromeHeight)
         visible: window.showTabs
 
+        Rectangle {
+            anchors.fill: parent
+            color: DmsColors.tabBand
+        }
+
         DWindowDragArea {
             anchors.fill: parent
             controls: tabButtons.compositorDecorated ? null : windowControls
@@ -175,6 +180,8 @@ FloatingWindow {
 
                 anchors.fill: parent
                 visible: index === window.currentIndex
+                // The current terminal owns the keyboard from the first frame on.
+                focus: index === window.currentIndex
 
                 onTitleChanged: {
                     const i = window.indexOfTab(tabId);
