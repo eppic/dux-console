@@ -35,6 +35,11 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(bool running READ running NOTIFY runningChanged)
 	Q_PROPERTY(int columns READ columns NOTIFY gridChanged)
 	Q_PROPERTY(int rows READ rows NOTIFY gridChanged)
+	// Scrolling: lines of history, how many lines the view is scrolled up (0 = live), and whether
+	// a full-screen app is showing (no history there).
+	Q_PROPERTY(int scrollbackCount READ scrollbackCount NOTIFY scrollChanged)
+	Q_PROPERTY(int scrollOffset READ scrollOffset WRITE setScrollOffset NOTIFY scrollChanged)
+	Q_PROPERTY(bool altScreen READ altScreen NOTIFY scrollChanged)
 
 public:
 	explicit TerminalItem(QQuickItem* parent = nullptr);
@@ -43,6 +48,11 @@ public:
 	Q_DISABLE_COPY_MOVE(TerminalItem)
 
 	void paint(QPainter* painter) override;
+
+	[[nodiscard]] int scrollbackCount() const { return static_cast<int>(this->mScrollback.size()); }
+	[[nodiscard]] int scrollOffset() const { return this->mScrollOffset; }
+	[[nodiscard]] bool altScreen() const { return this->mAltScreen; }
+	void setScrollOffset(int v);
 
 	[[nodiscard]] QString fontFamily() const { return this->mFontFamily; }
 	void setFontFamily(const QString& v);
@@ -101,6 +111,9 @@ signals:
 	void titleChanged();
 	void runningChanged();
 	void gridChanged();
+	void scrollChanged();
+	// The user scrolled with the wheel or the keyboard (not new output).
+	void scrolledByUser();
 	void exited(int exitCode);
 	void bell();
 
@@ -146,7 +159,7 @@ private:
 	void applyColors();
 	void recalcGrid();
 	void ensureStarted();
-	void setScrollOffset(int v);
+	void scheduleScrollChanged();
 	void clearSelection();
 
 	[[nodiscard]] QColor resolveColor(const VTermColor& c, bool isForeground) const;
@@ -208,6 +221,7 @@ private:
 	int mScrollbackMax = 10000;
 	qint64 mSbTotal = 0; // lines ever pushed (minus popped); anchors absolute line ids
 	int mScrollOffset = 0;
+	bool mScrollSignalPending = false;
 
 	bool mSelecting = false;
 	bool mHasSelection = false;

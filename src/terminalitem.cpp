@@ -352,6 +352,7 @@ int TerminalItem::cbSetTermProp(VTermProp prop, VTermValue* val, void* user) {
 		self->mAltScreen = val->boolean != 0;
 		self->mScrollOffset = 0;
 		self->clearSelection();
+		self->scheduleScrollChanged();
 		break;
 	case VTERM_PROP_MOUSE: self->mMouseMode = val->number; break;
 	case VTERM_PROP_TITLE: {
@@ -392,6 +393,7 @@ int TerminalItem::cbPushLine(int cols, const VTermScreenCell* cells, void* user)
 	self->mScrollback.push_back(std::move(line));
 	self->mSbTotal++;
 	if (static_cast<int>(self->mScrollback.size()) > self->mScrollbackMax) self->mScrollback.pop_front();
+	self->scheduleScrollChanged();
 
 	// Keep the view anchored while the user reads history.
 	if (self->mScrollOffset > 0) {
@@ -407,6 +409,7 @@ int TerminalItem::cbPopLine(int cols, VTermScreenCell* cells, void* user) {
 	const Line line = std::move(self->mScrollback.back());
 	self->mScrollback.pop_back();
 	self->mSbTotal--;
+	self->scheduleScrollChanged();
 
 	VTermColor fg;
 	VTermColor bg;
@@ -430,6 +433,7 @@ int TerminalItem::cbSbClear(void* user) {
 	self->mScrollback.clear();
 	self->mScrollOffset = 0;
 	self->clearSelection();
+	self->scheduleScrollChanged();
 	return 1;
 }
 
@@ -654,8 +658,8 @@ void TerminalItem::keyPressEvent(QKeyEvent* e) {
 	// app shortcuts
 	if (shift && !ctrl && key == Qt::Key_Insert) { this->pasteClipboard(); e->accept(); return; }
 	if (ctrl && !shift && key == Qt::Key_Insert) { this->copySelection(); e->accept(); return; }
-	if (shift && !ctrl && key == Qt::Key_PageUp) { this->setScrollOffset(this->mScrollOffset + this->mRows - 1); e->accept(); return; }
-	if (shift && !ctrl && key == Qt::Key_PageDown) { this->setScrollOffset(this->mScrollOffset - (this->mRows - 1)); e->accept(); return; }
+	if (shift && !ctrl && key == Qt::Key_PageUp) { this->setScrollOffset(this->mScrollOffset + this->mRows - 1); emit this->scrolledByUser(); e->accept(); return; }
+	if (shift && !ctrl && key == Qt::Key_PageDown) { this->setScrollOffset(this->mScrollOffset - (this->mRows - 1)); emit this->scrolledByUser(); e->accept(); return; }
 
 	this->clearSelection();
 	this->setScrollOffset(0);
@@ -759,6 +763,17 @@ void TerminalItem::setScrollOffset(int v) {
 	if (v == this->mScrollOffset) return;
 	this->mScrollOffset = v;
 	this->update();
+	emit this->scrollChanged();
+}
+
+// Output can push thousands of lines a second; QML hears about it once per event-loop turn.
+void TerminalItem::scheduleScrollChanged() {
+	if (this->mScrollSignalPending) return;
+	this->mScrollSignalPending = true;
+	QMetaObject::invokeMethod(this, [this] {
+		this->mScrollSignalPending = false;
+		emit this->scrollChanged();
+	}, Qt::QueuedConnection);
 }
 
 QString TerminalItem::selectedText() const {
@@ -928,6 +943,7 @@ void TerminalItem::wheelEvent(QWheelEvent* e) {
 		}
 	} else {
 		this->setScrollOffset(this->mScrollOffset + steps * WheelLines);
+		emit this->scrolledByUser();
 	}
 	e->accept();
 }

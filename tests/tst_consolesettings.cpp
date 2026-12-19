@@ -80,6 +80,17 @@ private slots:
 		QCOMPARE(v.newTabDirectory, QString("active"));
 	}
 
+	void scrollbarModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.scrollbar, QString("auto"));
+		QVERIFY(ConsoleSettings::parse(R"({"scrollbar": "never"})", v));
+		QCOMPARE(v.scrollbar, QString("never"));
+		QVERIFY(ConsoleSettings::parse(R"({"scrollbar": "always"})", v));
+		QCOMPARE(v.scrollbar, QString("always"));
+		QVERIFY(ConsoleSettings::parse(R"({"scrollbar": "sometimes"})", v));
+		QCOMPARE(v.scrollbar, QString("auto"));
+	}
+
 	void keybindDefaults() {
 		const auto k = ConsoleSettings::defaultKeybinds();
 		QCOMPARE(k.at("newTab"), QStringList{"Ctrl+Shift+T"});

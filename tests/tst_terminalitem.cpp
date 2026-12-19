@@ -84,6 +84,31 @@ private slots:
 		QVERIFY(!t->screenText().contains("\n1\n"));
 	}
 
+	void exposesScrollState() {
+		auto t = make("seq 1 200; sleep 2", 640, 100);
+		QSignalSpy changed(t.get(), &TerminalItem::scrollChanged);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("200"), 3000);
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollbackCount() > 100, 1000);
+		QVERIFY(!changed.isEmpty()); // history growth is reported
+		QCOMPARE(t->scrollOffset(), 0);
+		QVERIFY(!t->altScreen());
+
+		changed.clear();
+		t->setScrollOffset(25);
+		QCOMPARE(t->scrollOffset(), 25);
+		QCOMPARE(changed.count(), 1);
+		t->setScrollOffset(100000); // clamped to the history
+		QCOMPARE(t->scrollOffset(), t->scrollbackCount());
+		t->setScrollOffset(-5);
+		QCOMPARE(t->scrollOffset(), 0);
+	}
+
+	void altScreenHasNoHistoryScrolling() {
+		auto t = make("seq 1 100; printf '\\033[?1049h'; sleep 2", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->altScreen(), 3000);
+		QCOMPARE(t->scrollOffset(), 0);
+	}
+
 	void reportsShellWorkingDirectory() {
 		auto t = make("cd /usr && sleep 5");
 		QTRY_COMPARE_WITH_TIMEOUT(t->currentDirectory(), QString("/usr"), 3000);

@@ -26,4 +26,8 @@ TerminalView {
     selectionColor: DmsColors.terminalSelection
     selectionTextColor: DmsColors.terminalSelectionText
     palette: DmsColors.ansi
+
+    TerminalScrollbar {
+        terminal: pane
+    }
 }
