@@ -14,18 +14,41 @@ FloatingWindow {
     property int currentIndex: 0
 
     readonly property bool showTabs: AppSettings.tabBar === "always" || (AppSettings.tabBar === "multiple" && tabs.count > 1)
-    readonly property var currentPane: panes.itemAt(currentIndex)
+    // Repeater.itemAt() does not notify when a delegate appears, so this is kept by hand.
+    property Item currentPane: null
     // ListModel.get() bindings do not notice setProperty(), so the title is refreshed by hand.
     property string currentTitle: ""
 
+    function refreshPane() {
+        currentPane = panes.itemAt(currentIndex);
+    }
+
     function refreshTitle() {
-        currentTitle = tabs.get(currentIndex)?.title ?? "";
+        currentTitle = tabTitle(currentIndex);
+    }
+
+    // A name given by hand wins over the shell's title.
+    function tabTitle(index) {
+        const tab = tabs.get(index);
+        if (!tab)
+            return "";
+        return tab.customTitle !== "" ? tab.customTitle : tab.title;
+    }
+
+    // First configured key of an action, shown at the right of a menu row.
+    function hint(action) {
+        return AppSettings.keybinds[action]?.[0] ?? "";
+    }
+
+    function focusTerminal() {
+        Qt.callLater(() => currentPane?.forceActiveFocus());
     }
 
     function addTab(cwd) {
         tabs.append({
             "tabId": nextTabId++,
             "title": "",
+            "customTitle": "",
             "waited": false,
             "cwd": cwd
         });
@@ -50,8 +73,9 @@ FloatingWindow {
         if (tabs.count === 0)
             return;
         currentIndex = Math.max(0, Math.min(tabs.count - 1, index));
+        refreshPane();
         refreshTitle();
-        Qt.callLater(() => currentPane?.forceActiveFocus());
+        focusTerminal();
     }
 
     function stepTab(delta) {
@@ -67,6 +91,38 @@ FloatingWindow {
             return;
         }
         selectTab(index < currentIndex ? currentIndex - 1 : Math.min(currentIndex, tabs.count - 1));
+    }
+
+    // Closes every tab but the one at `keep`.
+    function closeOthers(keep) {
+        const id = tabs.get(keep)?.tabId;
+        for (let i = tabs.count - 1; i >= 0; i--) {
+            if (tabs.get(i).tabId !== id)
+                tabs.remove(i);
+        }
+        selectTab(0);
+    }
+
+    function closeToTheRight(index) {
+        const id = tabs.get(currentIndex).tabId;
+        for (let i = tabs.count - 1; i > index; i--)
+            tabs.remove(i);
+        const kept = indexOfTab(id);
+        selectTab(kept >= 0 ? kept : index);
+    }
+
+    function renameTab(index) {
+        const tab = tabs.get(index);
+        if (!tab)
+            return;
+        const id = tab.tabId;
+        renameDialog.show(tab.customTitle, tab.title, name => {
+            const i = indexOfTab(id);
+            if (i < 0)
+                return;
+            tabs.setProperty(i, "customTitle", name);
+            refreshTitle();
+        });
     }
 
     function moveTab(from, to) {
@@ -131,13 +187,19 @@ FloatingWindow {
             currentIndex: window.currentIndex
             tabInfo: (index, model) => ({
                         // Stay blank until the shell sets a title, so "Terminal" does not flash up on every new tab.
-                        "title": model.title !== "" ? model.title : (model.waited ? "Terminal" : ""),
+                        "title": model.customTitle !== "" ? model.customTitle : model.title !== "" ? model.title : (model.waited ? I18n.tr("Terminal", "tab title before the shell sets one") : ""),
                         "icon": "terminal"
                     })
             onActivated: index => window.selectTab(index)
             onCloseRequested: index => window.closeTab(index)
             onAddRequested: window.newTab()
             onMoveRequested: (from, to) => window.moveTab(from, to)
+            onContextMenuRequested: (index, item, at) => {
+                const point = item.mapToItem(window.contentItem, at.x, at.y);
+                tabMenu.tabIndex = index;
+                tabMenu.path = panes.itemAt(index)?.currentDirectory() ?? "";
+                tabMenu.openAt(point.x, point.y);
+            }
         }
 
         DWindowHeader {
@@ -182,6 +244,8 @@ FloatingWindow {
             id: panes
 
             model: tabs
+            onItemAdded: window.refreshPane()
+            onItemRemoved: window.refreshPane()
 
             TerminalPane {
                 required property int index
@@ -209,8 +273,164 @@ FloatingWindow {
                     window.refreshTitle();
                 }
                 onExited: window.closeTab(window.indexOfTab(tabId))
+                onContextMenuRequested: (x, y) => {
+                    const point = mapToItem(window.contentItem, x, y);
+                    terminalMenu.openAt(point.x, point.y);
+                }
             }
         }
+    }
+
+    // ---- menus ------------------------------------------------------------
+
+    DMenu {
+        id: tabMenu
+
+        property int tabIndex: -1
+        // Read when the menu opens; the directory does not notify.
+        property string path: ""
+
+        parent: window.contentItem
+        onClosed: window.focusTerminal()
+
+        DMenuItem {
+            iconName: "add"
+            text: I18n.tr("New Tab", "tab menu item")
+            shortcutText: window.hint("newTab")
+            onClicked: {
+                tabMenu.close();
+                window.newTab();
+            }
+        }
+
+        DMenuItem {
+            iconName: "edit"
+            text: I18n.tr("Rename…", "tab menu item that names a tab by hand")
+            onClicked: {
+                const index = tabMenu.tabIndex;
+                tabMenu.close();
+                window.renameTab(index);
+            }
+        }
+
+        DMenuItem {
+            iconName: "content_copy"
+            text: I18n.tr("Copy Path", "tab menu item, copies the directory the tab's shell is in")
+            enabled: tabMenu.path !== ""
+            onClicked: {
+                const path = tabMenu.path;
+                tabMenu.close();
+                Quickshell.clipboardText = path;
+            }
+        }
+
+        DMenuDivider {}
+
+        DMenuItem {
+            iconName: "close"
+            text: I18n.tr("Close", "tab menu item")
+            shortcutText: window.hint("closeTab")
+            onClicked: {
+                const index = tabMenu.tabIndex;
+                tabMenu.close();
+                window.closeTab(index);
+            }
+        }
+
+        DMenuItem {
+            iconName: "tab_close"
+            text: I18n.tr("Close Others", "tab menu item")
+            enabled: tabs.count > 1
+            onClicked: {
+                const index = tabMenu.tabIndex;
+                tabMenu.close();
+                window.closeOthers(index);
+            }
+        }
+
+        DMenuItem {
+            iconName: "tab_close_right"
+            text: I18n.tr("Close to the Right", "tab menu item")
+            enabled: tabMenu.tabIndex >= 0 && tabMenu.tabIndex < tabs.count - 1
+            onClicked: {
+                const index = tabMenu.tabIndex;
+                tabMenu.close();
+                window.closeToTheRight(index);
+            }
+        }
+    }
+
+    DMenu {
+        id: terminalMenu
+
+        // Read when the menu opens; the selection does not notify.
+        property bool selection: false
+
+        parent: window.contentItem
+        onAboutToShow: selection = window.currentPane?.hasSelection() ?? false
+        onClosed: window.focusTerminal()
+
+        DMenuItem {
+            iconName: "content_copy"
+            text: I18n.tr("Copy", "terminal menu item")
+            shortcutText: window.hint("copy")
+            enabled: terminalMenu.selection
+            onClicked: {
+                terminalMenu.close();
+                window.currentPane?.copySelection();
+            }
+        }
+
+        DMenuItem {
+            iconName: "content_paste"
+            text: I18n.tr("Paste", "terminal menu item")
+            shortcutText: window.hint("paste")
+            onClicked: {
+                terminalMenu.close();
+                window.currentPane?.pasteClipboard();
+            }
+        }
+
+        DMenuItem {
+            iconName: "select_all"
+            text: I18n.tr("Select All", "terminal menu item")
+            shortcutText: window.hint("selectAll")
+            onClicked: {
+                terminalMenu.close();
+                window.currentPane?.selectAll();
+            }
+        }
+
+        DMenuDivider {}
+
+        DMenuItem {
+            iconName: "clear_all"
+            text: I18n.tr("Clear", "terminal menu item, empties the screen and the history")
+            shortcutText: window.hint("clearScreen")
+            enabled: !(window.currentPane?.altScreen ?? false)
+            onClicked: {
+                terminalMenu.close();
+                window.currentPane?.clearScreen();
+            }
+        }
+
+        DMenuItem {
+            iconName: "add"
+            text: I18n.tr("New Tab", "terminal menu item")
+            shortcutText: window.hint("newTab")
+            onClicked: {
+                terminalMenu.close();
+                window.newTab();
+            }
+        }
+    }
+
+    RenameTabDialog {
+        id: renameDialog
+
+        anchors.fill: parent
+        z: 2000
+        onFinished: window.focusTerminal()
     }
 
     // ---- shortcuts (from settings.json "keybinds") ---------------------------
@@ -243,6 +463,16 @@ FloatingWindow {
     Shortcut {
         sequences: AppSettings.keybinds.paste ?? []
         onActivated: window.currentPane?.pasteClipboard()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.selectAll ?? []
+        onActivated: window.currentPane?.selectAll()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.clearScreen ?? []
+        onActivated: window.currentPane?.clearScreen()
     }
 
     Instantiator {

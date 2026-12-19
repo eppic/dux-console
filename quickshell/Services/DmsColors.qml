@@ -21,6 +21,24 @@ Singleton {
     readonly property string modeKey: dark ? "dark" : "light"
     readonly property var roles: (data.colors ?? {})[modeKey] ?? ({})
 
+    // Style calls the theme's springPreset() once a theme is set; same values as the Dux default.
+    function springPreset(name) {
+        const specs = {
+            "fastSpatial": [800, 33.9],
+            "defaultSpatial": [380, 31.2],
+            "slowSpatial": [200, 22.6],
+            "fastEffects": [3800, 123.3],
+            "defaultEffects": [1600, 80],
+            "slowEffects": [800, 56.6]
+        };
+        const spec = specs[name] ?? specs.defaultSpatial;
+        return {
+            "stiffness": spec[0],
+            "damping": spec[1],
+            "mass": 1
+        };
+    }
+
     function role(name, fallback) {
         return roles[name] ?? fallback;
     }
