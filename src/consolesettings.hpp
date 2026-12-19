@@ -52,8 +52,11 @@ public:
 	[[nodiscard]] static std::map<QString, QStringList> defaultKeybinds();
 
 	[[nodiscard]] static QString defaultPath();
-	// Parses a settings document. Returns false (and leaves `out` untouched) on invalid JSON.
-	[[nodiscard]] static bool parse(const QByteArray& json, Values& out);
+	// Parses a settings document. Returns false (and leaves `out` untouched) on invalid JSON,
+	// with `error` describing where. Comments (// and /* */) and trailing commas are allowed.
+	[[nodiscard]] static bool parse(const QByteArray& json, Values& out, QString* error = nullptr);
+	// Blanks comments and trailing commas with spaces, so error offsets stay valid.
+	[[nodiscard]] static QByteArray stripJsonc(const QByteArray& json);
 
 	void load(const QString& path);
 

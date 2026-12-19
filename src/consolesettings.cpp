@@ -83,10 +83,69 @@ QString ConsoleSettings::defaultPath() {
 	     + QStringLiteral("/starch-console/settings.json");
 }
 
-bool ConsoleSettings::parse(const QByteArray& json, Values& out) {
+QByteArray ConsoleSettings::stripJsonc(const QByteArray& json) {
+	QByteArray out = json;
+	const auto n = static_cast<qsizetype>(out.size());
+
+	// Pass 1: comments become spaces (newlines stay).
+	bool inString = false;
+	for (qsizetype i = 0; i < n; i++) {
+		const char c = out[i];
+		if (inString) {
+			if (c == '\\') i++;
+			else if (c == '"') inString = false;
+		} else if (c == '"') {
+			inString = true;
+		} else if (c == '/' && i + 1 < n && out[i + 1] == '/') {
+			while (i < n && out[i] != '\n') out[i++] = ' ';
+		} else if (c == '/' && i + 1 < n && out[i + 1] == '*') {
+			out[i] = out[i + 1] = ' ';
+			i += 2;
+			while (i < n && !(out[i] == '*' && i + 1 < n && out[i + 1] == '/')) {
+				if (out[i] != '\n') out[i] = ' ';
+				i++;
+			}
+			if (i < n) out[i] = ' ';
+			if (i + 1 < n) out[i + 1] = ' ';
+			i++;
+		}
+	}
+
+	// Pass 2: a comma directly before } or ] is dropped.
+	inString = false;
+	for (qsizetype i = 0; i < n; i++) {
+		const char c = out[i];
+		if (inString) {
+			if (c == '\\') i++;
+			else if (c == '"') inString = false;
+		} else if (c == '"') {
+			inString = true;
+		} else if (c == ',') {
+			qsizetype j = i + 1;
+			while (j < n && (out[j] == ' ' || out[j] == '\t' || out[j] == '\n' || out[j] == '\r')) j++;
+			if (j < n && (out[j] == '}' || out[j] == ']')) out[i] = ' ';
+		}
+	}
+	return out;
+}
+
+bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error) {
+	const auto clean = stripJsonc(json);
 	QJsonParseError err;
-	const auto doc = QJsonDocument::fromJson(json, &err);
-	if (err.error != QJsonParseError::NoError || !doc.isObject()) return false;
+	const auto doc = QJsonDocument::fromJson(clean, &err);
+	if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+		if (error) {
+			if (err.error == QJsonParseError::NoError) {
+				*error = QStringLiteral("the top level must be an object");
+			} else {
+				const auto before = clean.left(err.offset);
+				const auto line = before.count('\n') + 1;
+				const auto col = err.offset - (before.lastIndexOf('\n') + 1) + 1;
+				*error = QStringLiteral("%1 (line %2, column %3)").arg(err.errorString()).arg(line).arg(col);
+			}
+		}
+		return false;
+	}
 	const auto o = doc.object();
 
 	Values v; // start from defaults: a removed key goes back to its default
@@ -144,9 +203,9 @@ void ConsoleSettings::reload() {
 		const auto data = file.readAll();
 		if (data.trimmed().isEmpty()) {
 			// empty file: all defaults
-		} else if (!parse(data, next)) {
+		} else if (QString error; !parse(data, next, &error)) {
 			// A half-saved file must not reset the running app: keep what we have.
-			if (!this->mWarnedInvalid) qWarning() << "ignoring invalid settings file" << this->mPath;
+			if (!this->mWarnedInvalid) qWarning().noquote() << "ignoring invalid settings file" << this->mPath << "-" << error;
 			this->mWarnedInvalid = true;
 			this->rewatch();
 			return;

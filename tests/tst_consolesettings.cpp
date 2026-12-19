@@ -117,6 +117,35 @@ private slots:
 		QVERIFY(m.contains("gotoTab5"));
 	}
 
+	void allowsCommentsAndTrailingCommas() {
+		ConsoleSettings::Values v;
+		const QByteArray doc =
+		    "{\n"
+		    "  // line comment\n"
+		    "  \"tabBar\": \"multiple\",   // trailing comment\n"
+		    "  /* block\n     comment */\n"
+		    "  \"fontFamily\": \"Mono // not a comment\",\n"
+		    "  \"keybinds\": {\n"
+		    "    \"newTab\": \"Ctrl+T\", /* inline */\n"
+		    "  },\n"
+		    "  \"paddingX\": 3,\n"
+		    "}";
+		QVERIFY(ConsoleSettings::parse(doc, v));
+		QCOMPARE(v.tabBar, QString("multiple"));
+		QCOMPARE(v.fontFamily, QString("Mono // not a comment"));
+		QCOMPARE(v.keybinds.at("newTab"), QStringList{"Ctrl+T"});
+		QCOMPARE(v.paddingX, 3);
+	}
+
+	void errorMessageNamesTheLine() {
+		ConsoleSettings::Values v;
+		QString error;
+		QVERIFY(!ConsoleSettings::parse("{\n  \"fontSize\": 12,\n  oops\n}", v, &error));
+		QVERIFY2(error.contains("line 3"), qPrintable(error));
+		QVERIFY(!ConsoleSettings::parse("[1]", v, &error));
+		QVERIFY(error.contains("object"));
+	}
+
 	void rejectsBrokenJson() {
 		ConsoleSettings::Values v;
 		v.fontSize = 99;
