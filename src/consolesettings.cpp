@@ -33,8 +33,11 @@ bool readInt(const QJsonObject& o, const char* key, int min, int max, int& out) 
 bool readKeys(const QJsonValue& v, QStringList& out) {
 	QStringList keys;
 	auto accept = [&](const QString& raw) {
-		const auto text = raw.trimmed();
+		// Qt names these keys PgUp/PgDown; accept the long spelling too.
+		auto text = raw.trimmed();
 		if (text.isEmpty()) return true;
+		text.replace(QStringLiteral("PageUp"), QStringLiteral("PgUp"), Qt::CaseInsensitive);
+		text.replace(QStringLiteral("PageDown"), QStringLiteral("PgDown"), Qt::CaseInsensitive);
 		const auto seq = QKeySequence::fromString(text);
 		if (seq.isEmpty()) return false;
 		for (int i = 0; i < seq.count(); i++) {
@@ -63,8 +66,8 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	std::map<QString, QStringList> m {
 	    {"newTab", {"Ctrl+Shift+T"}},
 	    {"closeTab", {"Ctrl+Shift+W"}},
-	    {"nextTab", {"Ctrl+Tab", "Ctrl+Shift+PageDown"}},
-	    {"previousTab", {"Ctrl+Shift+Tab", "Ctrl+Shift+PageUp"}},
+	    {"nextTab", {"Ctrl+Tab", "Ctrl+Shift+PgDown"}},
+	    {"previousTab", {"Ctrl+Shift+Tab", "Ctrl+Shift+PgUp"}},
 	    {"copy", {"Ctrl+Shift+C"}},
 	    {"paste", {"Ctrl+Shift+V"}},
 	};

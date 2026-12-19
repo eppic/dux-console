@@ -1,3 +1,4 @@
+#include <QKeySequence>
 #include <QDir>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -84,10 +85,25 @@ private slots:
 		QCOMPARE(k.at("newTab"), QStringList{"Ctrl+Shift+T"});
 		QCOMPARE(k.at("closeTab"), QStringList{"Ctrl+Shift+W"});
 		QVERIFY(k.at("nextTab").contains("Ctrl+Tab"));
-		QVERIFY(k.at("previousTab").contains("Ctrl+Shift+PageUp"));
+		QVERIFY(k.at("previousTab").contains("Ctrl+Shift+PgUp"));
 		QCOMPARE(k.at("gotoTab1"), QStringList{"Alt+1"});
 		QCOMPARE(k.at("gotoTab9"), QStringList{"Alt+9"});
 		QCOMPARE(k.at("copy"), QStringList{"Ctrl+Shift+C"});
+	}
+
+	void keybindDefaultsAreValidQtSequences() {
+		for (const auto& [action, keys]: ConsoleSettings::defaultKeybinds()) {
+			for (const auto& key: keys) {
+				const auto seq = QKeySequence::fromString(key);
+				QVERIFY2(!seq.isEmpty() && seq[0].key() != Qt::Key_unknown, qPrintable(action + QString(": ") + key));
+			}
+		}
+	}
+
+	void keybindLongPageKeyNames() {
+		ConsoleSettings::Values v;
+		QVERIFY(ConsoleSettings::parse(R"({"keybinds": {"nextTab": "ctrl+shift+PageDown"}})", v));
+		QCOMPARE(v.keybinds.at("nextTab"), QStringList{"ctrl+shift+PgDown"});
 	}
 
 	void keybindOverrides() {
