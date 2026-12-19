@@ -1,9 +1,9 @@
-<!-- Console: lavender body with a 3px mid-tone rim just inside the outline, in the style of the Dux app icons. Original artwork, no frame: icon themes add their own tile. -->
+<!-- Console: a monochrome take on the Dux app icons: light body with a soft gradient from the top left and a 3px darker rim just inside the outline. Original artwork, no frame: icon themes add their own tile. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="body" x1="8" y1="56" x2="56" y2="8" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#F5F0FF"/>
-      <stop offset="1" stop-color="#D0BCFF"/>
+    <linearGradient id="body" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C4C4C4"/>
     </linearGradient>
     <!-- A mask, not a clip-path: QtSvg ignores clip-path. It keeps the inner half of the rim stroke. -->
     <mask id="inside" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
@@ -12,9 +12,9 @@
   </defs>
   <g mask="url(#inside)">
     <rect x="8" y="8" width="48" height="48" rx="8" fill="url(#body)"/>
-    <rect x="8" y="8" width="48" height="48" rx="8" fill="none" stroke="#9F7AEA" stroke-width="6"/>
+    <rect x="8" y="8" width="48" height="48" rx="8" fill="none" stroke="#4A4A4A" stroke-width="6"/>
   </g>
-  <g fill="none" stroke="#9F7AEA" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+  <g fill="none" stroke="#4A4A4A" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
     <path d="M20 25 L28 32 L20 39"/>
     <path d="M32 40 H44"/>
   </g>
