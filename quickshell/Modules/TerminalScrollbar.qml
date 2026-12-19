@@ -36,8 +36,11 @@ Item {
         size: root.terminal.rows / Math.max(root.terminal.rows, root.total)
 
         // Dragging moves the thumb itself, so the binding only runs while it is not held.
+        // RestoreNone: by default a Binding that turns off puts back the value from before it
+        // first applied (a stale position), which made the press jump the view.
         Binding on position {
             when: !bar.pressed
+            restoreMode: Binding.RestoreNone
             value: (root.history - root.terminal.scrollOffset) / Math.max(1, root.total)
         }
 
