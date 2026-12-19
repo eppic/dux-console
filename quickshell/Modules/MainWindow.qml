@@ -26,6 +26,7 @@ FloatingWindow {
         tabs.append({
             "tabId": nextTabId++,
             "title": "",
+            "waited": false,
             "cwd": cwd
         });
         selectTab(tabs.count - 1);
@@ -129,7 +130,8 @@ FloatingWindow {
             model: tabs
             currentIndex: window.currentIndex
             tabInfo: (index, model) => ({
-                        "title": model.title !== "" ? model.title : "Terminal",
+                        // Stay blank until the shell sets a title, so "Terminal" does not flash up on every new tab.
+                        "title": model.title !== "" ? model.title : (model.waited ? "Terminal" : ""),
                         "icon": "terminal"
                     })
             onActivated: index => window.selectTab(index)
@@ -188,6 +190,17 @@ FloatingWindow {
                 visible: index === window.currentIndex
                 // The current terminal owns the keyboard from the first frame on.
                 focus: index === window.currentIndex
+
+                // A shell that never sets a title gets the placeholder after a short wait.
+                Timer {
+                    interval: 1500
+                    running: true
+                    onTriggered: {
+                        const i = window.indexOfTab(tabId);
+                        if (i >= 0)
+                            tabs.setProperty(i, "waited", true);
+                    }
+                }
 
                 onTitleChanged: {
                     const i = window.indexOfTab(tabId);
