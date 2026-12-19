@@ -40,8 +40,12 @@ FloatingWindow {
         return AppSettings.keybinds[action]?.[0] ?? "";
     }
 
+    // A menu that closes hands the keyboard back, except to a dialog it just opened.
     function focusTerminal() {
-        Qt.callLater(() => currentPane?.forceActiveFocus());
+        Qt.callLater(() => {
+            if (!renameDialog.opened)
+                currentPane?.forceActiveFocus();
+        });
     }
 
     function addTab(cwd) {
