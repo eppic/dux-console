@@ -37,6 +37,8 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QColor currentMatchColor READ currentMatchColor WRITE setCurrentMatchColor NOTIFY colorsChanged)
 	Q_PROPERTY(QColor currentMatchTextColor READ currentMatchTextColor WRITE setCurrentMatchTextColor NOTIFY colorsChanged)
 	Q_PROPERTY(QString command READ command WRITE setCommand NOTIFY commandChanged)
+	// The program and its arguments, as given; wins over `command`.
+	Q_PROPERTY(QStringList arguments READ arguments WRITE setArguments NOTIFY commandChanged)
 	Q_PROPERTY(QString workingDirectory READ workingDirectory WRITE setWorkingDirectory NOTIFY commandChanged)
 	Q_PROPERTY(QString title READ title NOTIFY titleChanged)
 	Q_PROPERTY(bool running READ running NOTIFY runningChanged)
@@ -116,6 +118,8 @@ public:
 	[[nodiscard]] qreal searchCurrentMark() const { return this->mSearchCurrentMark; }
 	[[nodiscard]] QString command() const { return this->mCommand; }
 	void setCommand(const QString& v);
+	[[nodiscard]] QStringList arguments() const { return this->mArguments; }
+	void setArguments(const QStringList& v);
 	[[nodiscard]] QString workingDirectory() const { return this->mWorkingDirectory; }
 	void setWorkingDirectory(const QString& v);
 	[[nodiscard]] QString title() const { return this->mTitle; }
@@ -323,6 +327,7 @@ private:
 	qreal mSearchCurrentMark = -1;
 
 	QString mCommand;
+	QStringList mArguments;
 	QString mWorkingDirectory;
 	QString mTitle;
 

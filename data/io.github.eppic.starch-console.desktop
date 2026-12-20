@@ -10,3 +10,6 @@ Categories=System;TerminalEmulator;
 Keywords=shell;command;prompt;
 StartupNotify=false
 StartupWMClass=io.github.eppic.starch-console
+X-TerminalArgExec=-e
+X-TerminalArgDir=--working-directory=
+X-TerminalArgTitle=--title=

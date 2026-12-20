@@ -332,6 +332,12 @@ void TerminalItem::setPalette(const QVariantList& v) {
 	this->applyColors();
 }
 
+void TerminalItem::setArguments(const QStringList& v) {
+	if (v == this->mArguments) return;
+	this->mArguments = v;
+	emit this->commandChanged();
+}
+
 void TerminalItem::setCommand(const QString& v) {
 	if (v == this->mCommand) return;
 	this->mCommand = v;
@@ -453,7 +459,10 @@ void TerminalItem::ensureStarted() {
 
 	QString program;
 	QStringList args;
-	if (!this->mCommand.isEmpty()) {
+	if (!this->mArguments.isEmpty()) {
+		program = this->mArguments.first();
+		args = this->mArguments.mid(1);
+	} else if (!this->mCommand.isEmpty()) {
 		auto parts = QProcess::splitCommand(this->mCommand);
 		if (!parts.isEmpty()) {
 			program = parts.takeFirst();

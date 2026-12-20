@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(DQR REQUIRED IMPORTED_TARGET dux-qt-runtime)
 
@@ -22,13 +22,17 @@ add_library(starch-console-core STATIC
     src/closeguard.hpp
     src/consolesettings.cpp
     src/consolesettings.hpp
+    src/launchoptions.cpp
+    src/launchoptions.hpp
     src/pty.cpp
     src/pty.hpp
+    src/remotecontrol.cpp
+    src/remotecontrol.hpp
     src/terminalitem.cpp
     src/terminalitem.hpp
 )
 target_include_directories(starch-console-core PUBLIC src)
-target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT)
+target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT)
 
 add_executable(starch-console src/main.cpp)
 target_compile_definitions(starch-console PRIVATE

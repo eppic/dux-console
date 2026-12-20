@@ -19,6 +19,8 @@ FloatingWindow {
     property Item currentPane: null
     // ListModel.get() bindings do not notice setProperty(), so the title is refreshed by hand.
     property string currentTitle: ""
+    // Tabs the open close question is about.
+    property var closePendingIds: []
 
     function refreshPane() {
         currentPane = panes.itemAt(currentIndex);
@@ -68,21 +70,114 @@ FloatingWindow {
         });
     }
 
-    function addTab(cwd) {
+    // command: program and arguments to run instead of the shell. Returns the new tab's id.
+    function addTab(cwd, command, title) {
+        const id = nextTabId++;
         tabs.append({
-            "tabId": nextTabId++,
+            "tabId": id,
             "title": "",
-            "customTitle": "",
+            "customTitle": title ?? "",
             "waited": false,
-            "cwd": cwd
+            "cwd": cwd,
+            "argsJson": command?.length > 0 ? JSON.stringify(command) : ""
         });
         selectTab(tabs.count - 1);
+        return id;
     }
 
     // A new tab starts where the active one is, unless configured otherwise.
-    function newTab() {
-        const cwd = AppSettings.newTabDirectory === "active" ? (currentPane?.currentDirectory() ?? "") : "";
-        addTab(cwd);
+    function newTab(cwd, command, title) {
+        if (!cwd && AppSettings.newTabDirectory === "active")
+            cwd = currentPane?.currentDirectory() ?? "";
+        return addTab(cwd ?? "", command, title);
+    }
+
+    // ---- remote control (starch-console --new-tab / ctl) -------------------
+
+    function tabInfo(index) {
+        const tab = tabs.get(index);
+        const pane = panes.itemAt(index);
+        return {
+            "id": tab.tabId,
+            "title": tabTitle(index),
+            "cwd": pane?.currentDirectory() ?? "",
+            "running": pane?.runningCommands() ?? [],
+            "active": index === currentIndex
+        };
+    }
+
+    // Answers a request from another process; the answer goes back as JSON.
+    function handleRemote(request) {
+        const fail = error => ({
+                "ok": false,
+                "error": error
+            });
+        const index = request.tab !== undefined ? indexOfTab(request.tab) : -1;
+        switch (request.action) {
+        case "new-tab":
+            {
+                const id = newTab(request.cwd ?? "", request.command ?? [], request.title ?? "");
+                RemoteControl.activateWindow(request.token ?? "");
+                return {
+                    "ok": true,
+                    "tab": id
+                };
+            }
+        case "list-tabs":
+            {
+                const list = [];
+                for (let i = 0; i < tabs.count; i++)
+                    list.push(tabInfo(i));
+                return {
+                    "ok": true,
+                    "tabs": list
+                };
+            }
+        case "focus-tab":
+            if (index < 0)
+                return fail("no tab " + request.tab);
+            selectTab(index);
+            RemoteControl.activateWindow(request.token ?? "");
+            return {
+                "ok": true
+            };
+        case "close-tab":
+            {
+                if (index < 0)
+                    return fail("no tab " + request.tab);
+                const id = request.tab;
+                if (request.force) {
+                    removeTab(index);
+                    return {
+                        "ok": true,
+                        "closed": true
+                    };
+                }
+                if (closeDialog.opened)
+                    return fail("a close question is already open");
+                let closed = false;
+                confirmClose(tabs.count === 1 ? "window" : "tab", [id], () => {
+                    closed = true;
+                    removeTab(indexOfTab(id));
+                });
+                // Not closed yet: the window asks first, so it comes forward.
+                if (!closed)
+                    RemoteControl.activateWindow(request.token ?? "");
+                return {
+                    "ok": true,
+                    "closed": closed
+                };
+            }
+        case "rename-tab":
+            if (index < 0)
+                return fail("no tab " + request.tab);
+            tabs.setProperty(index, "customTitle", request.title ?? "");
+            refreshTitle();
+            return {
+                "ok": true
+            };
+        }
+        return fail("unknown action " + request.action);
     }
 
     function indexOfTab(id) {
@@ -121,6 +216,9 @@ FloatingWindow {
             quit();
             return;
         }
+        // The question is moot once its tabs are gone (exit in the shell, a remote close).
+        if (closeDialog.opened && !closePendingIds.some(id => indexOfTab(id) >= 0))
+            closeDialog.cancel();
         selectTab(index < currentIndex ? currentIndex - 1 : Math.min(currentIndex, tabs.count - 1));
     }
 
@@ -155,6 +253,7 @@ FloatingWindow {
             then();
             return;
         }
+        closePendingIds = ids;
         closeDialog.show(kind, lines, then);
     }
 
@@ -231,7 +330,14 @@ FloatingWindow {
             window.closeWindow();
         }
     }
-    Component.onCompleted: addTab("")
+    Component.onCompleted: addTab(RemoteControl.startupDirectory, RemoteControl.startupCommand, RemoteControl.startupTitle)
+
+    Connections {
+        target: RemoteControl
+        function onRequested(id, request) {
+            RemoteControl.reply(id, window.handleRemote(request));
+        }
+    }
 
     ListModel {
         id: tabs

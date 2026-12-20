@@ -6,3 +6,5 @@ endfunction()
 
 console_test(tst_consolesettings)
 console_test(tst_terminalitem)
+console_test(tst_launchoptions)
+console_test(tst_remotecontrol)

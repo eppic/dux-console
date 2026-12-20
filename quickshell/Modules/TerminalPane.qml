@@ -9,6 +9,8 @@ TerminalView {
     required property int tabId
     // Directory this tab was opened in; empty uses the configured default.
     required property string cwd
+    // Program and arguments from the command line or a remote request, as JSON; empty runs the shell.
+    required property string argsJson
 
     fontFamily: AppSettings.fontFamily
     fontSize: AppSettings.fontSize
@@ -18,6 +20,7 @@ TerminalView {
     paddingX: AppSettings.paddingX
     paddingY: AppSettings.paddingY
     command: AppSettings.command
+    arguments: argsJson !== "" ? JSON.parse(argsJson) : []
     workingDirectory: cwd !== "" ? cwd : AppSettings.workingDirectory
 
     background: DmsColors.terminalBackground
