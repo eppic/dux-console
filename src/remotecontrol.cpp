@@ -15,6 +15,7 @@
 #include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QTimer>
 #include <QWindow>
 
 #include <fcntl.h>
@@ -31,6 +32,7 @@ QString gDirectory;
 QString gTitle;
 
 constexpr qsizetype MaxRequest = 1 << 20;
+constexpr int BroadcastTimeoutMs = 2000; // a window that does not answer by then is left alone
 
 } // namespace
 
@@ -113,6 +115,22 @@ void RemoteControl::reply(int id, const QVariantMap& answer) {
 	socket->write(QJsonDocument(QJsonObject::fromVariantMap(answer)).toJson(QJsonDocument::Compact) + '\n');
 	socket->flush(); // the app may quit right after (close-tab --force on the last tab)
 	socket->disconnectFromServer();
+}
+
+void RemoteControl::broadcast(const QVariantMap& request) {
+	const auto line = QJsonDocument(QJsonObject::fromVariantMap(request)).toJson(QJsonDocument::Compact) + '\n';
+	const QDir dir(socketDirectory());
+	for (const auto& info: dir.entryInfoList({QStringLiteral("*.sock")}, QDir::System | QDir::Files)) {
+		if (info.absoluteFilePath() == QFileInfo(this->mPath).absoluteFilePath()) continue;
+		auto* socket = new QLocalSocket(this);
+		QObject::connect(socket, &QLocalSocket::connected, socket, [socket, line] { socket->write(line); });
+		// The answer means it was heard; nobody waits for it.
+		QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket] { socket->disconnectFromServer(); });
+		QObject::connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+		QObject::connect(socket, &QLocalSocket::errorOccurred, socket, &QObject::deleteLater);
+		QTimer::singleShot(BroadcastTimeoutMs, socket, &QObject::deleteLater);
+		socket->connectToServer(info.absoluteFilePath());
+	}
 }
 
 void RemoteControl::activateWindow(const QString& token) {

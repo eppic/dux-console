@@ -75,6 +75,9 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"find", {"Ctrl+Shift+F"}},
 	    {"findNext", {"F3"}},          // next goes up into older output
 	    {"findPrevious", {"Shift+F3"}},
+	    {"zoomIn", {"Ctrl++", "Ctrl+="}},
+	    {"zoomOut", {"Ctrl+-"}},
+	    {"zoomReset", {"Ctrl+0"}},
 	};
 	for (int i = 1; i <= 9; i++) m[QStringLiteral("gotoTab%1").arg(i)] = {QStringLiteral("Alt+%1").arg(i)};
 	return m;
@@ -140,6 +143,11 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error)
 	if (QString v2; readString(o, "linkClick", v2)) {
 		if (v2 == "ctrl" || v2 == "click" || v2 == "off") v.linkClick = v2;
 	}
+	if (QString v2; readString(o, "zoomScope", v2)) {
+		if (v2 == "tab" || v2 == "window" || v2 == "all") v.zoomScope = v2;
+	}
+	if (const auto b = o.value("zoomWheel"); b.isBool()) v.zoomWheel = b.toBool();
+	if (const auto b = o.value("zoomHint"); b.isBool()) v.zoomHint = b.toBool();
 	if (QString v2; readString(o, "newTabDirectory", v2)) {
 		if (v2 == "active" || v2 == "home") v.newTabDirectory = v2;
 	}

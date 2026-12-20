@@ -13,13 +13,20 @@ TerminalView {
     required property string argsJson
 
     fontFamily: AppSettings.fontFamily
-    fontSize: AppSettings.fontSize
+    // Zoom in percent of the configured font size: the tab's own or the one its window shares
+    // (settings.json "zoomScope").
+    property real tabZoom: 100
+    property real sharedZoom: 100
+    readonly property real zoom: AppSettings.zoomScope === "tab" ? tabZoom : sharedZoom
+
+    fontSize: AppSettings.fontSize * zoom / 100
     cursorStyle: AppSettings.cursorStyle
     cursorBlink: AppSettings.cursorBlink
     scrollbackLines: AppSettings.scrollbackLines
     paddingX: AppSettings.paddingX
     paddingY: AppSettings.paddingY
     linkClick: AppSettings.linkClick
+    zoomWheel: AppSettings.zoomWheel
     command: AppSettings.command
     arguments: argsJson !== "" ? JSON.parse(argsJson) : []
     workingDirectory: cwd !== "" ? cwd : AppSettings.workingDirectory
@@ -39,6 +46,10 @@ TerminalView {
     function openFind() {
         const selection = hasSelection() ? selectedText() : "";
         findBar.open(selection.indexOf("\n") < 0 && selection.length <= 200 ? selection : "");
+    }
+
+    function showZoom() {
+        zoomHint.show();
     }
 
     // Back to where the keyboard was in this tab: the find field or the terminal.
@@ -70,5 +81,10 @@ TerminalView {
 
     LinkHint {
         terminal: pane
+    }
+
+    ZoomHint {
+        id: zoomHint
+        zoom: pane.zoom
     }
 }

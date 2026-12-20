@@ -545,6 +545,33 @@ private slots:
 		QCOMPARE(menu.count(), 1); // Shift wins the click back from the app
 	}
 
+	void ctrlWheelAsksToZoomInsteadOfScrolling() {
+		auto t = make("seq 1 100; sleep 3");
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollbackCount() > 50, 3000);
+		QSignalSpy spy(t.get(), &TerminalItem::zoomRequested);
+		wheel(t.get(), 240, Qt::ControlModifier);
+		QCOMPARE(spy.count(), 1);
+		QCOMPARE(spy.first().first().toInt(), 2);
+		wheel(t.get(), -120, Qt::ControlModifier);
+		QCOMPARE(spy.last().first().toInt(), -1);
+		QCOMPARE(t->scrollOffset(), 0);
+
+		// Turned off, Ctrl+wheel scrolls like the wheel.
+		t->setProperty("zoomWheel", false);
+		wheel(t.get(), 120, Qt::ControlModifier);
+		QCOMPARE(spy.count(), 2);
+		QCOMPARE(t->scrollOffset(), 3);
+	}
+
+	void ctrlWheelStaysWithAppsThatTakeTheMouse() {
+		auto t = make("printf '\\033[?1000h'; sleep 3");
+		QTRY_VERIFY_WITH_TIMEOUT(t->running(), 3000);
+		QTest::qWait(200);
+		QSignalSpy spy(t.get(), &TerminalItem::zoomRequested);
+		wheel(t.get(), 120, Qt::ControlModifier);
+		QCOMPARE(spy.count(), 0);
+	}
+
 	void wheelGoesToAppsThatAsk() {
 		auto t = make("printf '\\033[?1000h\\033[?1006h'; stty raw -echo; printf ready; head -c 10 | od -An -c; sleep 3", 800, 200);
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);

@@ -124,6 +124,34 @@ private slots:
 		QCOMPARE(v.allAction, QString("selectAndCopy"));
 	}
 
+	void zoomSettings() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.zoomScope, QString("tab"));
+		QVERIFY(v.zoomWheel);
+		QVERIFY(v.zoomHint);
+		QVERIFY(ConsoleSettings::parse(R"({"zoomScope": "window", "zoomWheel": false, "zoomHint": false})", v));
+		QCOMPARE(v.zoomScope, QString("window"));
+		QVERIFY(!v.zoomWheel);
+		QVERIFY(!v.zoomHint);
+		QVERIFY(ConsoleSettings::parse(R"({"zoomScope": "all"})", v));
+		QCOMPARE(v.zoomScope, QString("all"));
+		QVERIFY(ConsoleSettings::parse(R"({"zoomScope": "app", "zoomWheel": "no", "zoomHint": 0})", v));
+		QCOMPARE(v.zoomScope, QString("tab"));
+		QVERIFY(v.zoomWheel);
+		QVERIFY(v.zoomHint);
+	}
+
+	void zoomKeys() {
+		const auto k = ConsoleSettings::defaultKeybinds();
+		QCOMPARE(k.at("zoomIn"), (QStringList {"Ctrl++", "Ctrl+="}));
+		QCOMPARE(k.at("zoomOut"), QStringList {"Ctrl+-"});
+		QCOMPARE(k.at("zoomReset"), QStringList {"Ctrl+0"});
+		ConsoleSettings::Values v;
+		QVERIFY(ConsoleSettings::parse(R"({"keybinds": {"zoomIn": "Ctrl++", "zoomOut": ""}})", v));
+		QCOMPARE(v.keybinds.at("zoomIn"), QStringList {"Ctrl++"});
+		QCOMPARE(v.keybinds.at("zoomOut"), QStringList {});
+	}
+
 	void linkClickModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.linkClick, QString("ctrl"));

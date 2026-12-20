@@ -67,6 +67,8 @@ class TerminalItem: public QQuickPaintedItem {
 	// How links open: "ctrl" (Ctrl+click), "click" or "off" (no links at all). While an app takes
 	// the mouse, Shift is needed as well.
 	Q_PROPERTY(QString linkClick READ linkClick WRITE setLinkClick NOTIFY linkClickChanged)
+	// Whether Ctrl+wheel asks to zoom (zoomRequested); otherwise it scrolls like the plain wheel.
+	Q_PROPERTY(bool zoomWheel MEMBER mZoomWheel NOTIFY zoomWheelChanged)
 	// The link under the pointer while the keys that open it are held, empty without one; where it
 	// is drawn, in item coordinates (rows it spans are covered whole); and whether it may be opened.
 	Q_PROPERTY(QString hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
@@ -193,11 +195,14 @@ signals:
 	void scrollChanged();
 	void searchChanged();
 	void linkClickChanged();
+	void zoomWheelChanged();
 	void hoveredLinkChanged();
 	// The user scrolled with the wheel or the keyboard (not new output).
 	void scrolledByUser();
 	// Right click (Shift+right click while an app takes the mouse), in item coordinates.
 	void contextMenuRequested(qreal x, qreal y);
+	// Ctrl+wheel: steps up (positive, larger) or down.
+	void zoomRequested(int steps);
 	void exited(int exitCode);
 	void bell();
 
@@ -431,6 +436,7 @@ private:
 	int mWheelAccum = 0;
 
 	QString mLinkClick = QStringLiteral("ctrl");
+	bool mZoomWheel = true;
 	QPointF mPointer;
 	bool mPointerInside = false;
 	Qt::KeyboardModifiers mPointerMods;

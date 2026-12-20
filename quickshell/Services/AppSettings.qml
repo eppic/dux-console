@@ -26,6 +26,10 @@ Singleton {
     readonly property string findBarPosition: config.findBarPosition
     readonly property string allAction: config.allAction
     readonly property string linkClick: config.linkClick
+    // Zooming changes only the running terminals, never the settings; 100 % is fontSize.
+    readonly property string zoomScope: config.zoomScope
+    readonly property bool zoomWheel: config.zoomWheel
+    readonly property bool zoomHint: config.zoomHint
     // action name -> list of key sequence strings (empty list = disabled)
     readonly property var keybinds: config.keybinds
 

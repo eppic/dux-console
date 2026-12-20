@@ -17,6 +17,11 @@ FloatingWindow {
     readonly property bool showTabs: AppSettings.tabBar === "always" || (AppSettings.tabBar === "multiple" && tabs.count > 1)
     // Repeater.itemAt() does not notify when a delegate appears, so this is kept by hand.
     property Item currentPane: null
+    // Zoom shared by the tabs when settings.json "zoomScope" is window or all, in percent of
+    // fontSize. Zooming never writes the settings.
+    property real zoom: 100
+    // Where Ctrl+plus and Ctrl+minus go, like a browser's zoom levels.
+    readonly property var zoomLevels: [30, 50, 67, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400]
     // ListModel.get() bindings do not notice setProperty(), so the title is refreshed by hand.
     property string currentTitle: ""
     // Tabs the open close question is about.
@@ -168,6 +173,13 @@ FloatingWindow {
                     "closed": closed
                 };
             }
+        case "zoom":
+            // Another window zoomed with zoomScope "all".
+            if (AppSettings.zoomScope === "all")
+                zoomTo(Number(request.percent ?? 100), true);
+            return {
+                "ok": true
+            };
         case "rename-tab":
             if (index < 0)
                 return fail("no tab " + request.tab);
@@ -178,6 +190,36 @@ FloatingWindow {
             };
         }
         return fail("unknown action " + request.action);
+    }
+
+    // Sets the zoom where zoomScope says: the current tab, the window, or every window (the
+    // others hear it over remote control).
+    function zoomTo(percent, fromOtherWindow) {
+        const value = Math.max(zoomLevels[0], Math.min(zoomLevels[zoomLevels.length - 1], percent || 100));
+        if (AppSettings.zoomScope === "tab") {
+            if (currentPane)
+                currentPane.tabZoom = value;
+        } else {
+            zoom = value;
+            if (AppSettings.zoomScope === "all" && !fromOtherWindow)
+                RemoteControl.broadcast({
+                    "action": "zoom",
+                    "percent": value
+                });
+        }
+        currentPane?.showZoom();
+    }
+
+    // Steps up (positive) or down through zoomLevels from the current zoom.
+    function zoomStep(steps) {
+        let value = currentPane?.zoom ?? 100;
+        for (let i = 0; i < Math.abs(steps); i++) {
+            if (steps > 0)
+                value = zoomLevels.find(level => level > value + 0.5) ?? zoomLevels[zoomLevels.length - 1];
+            else
+                value = zoomLevels.slice().reverse().find(level => level < value - 0.5) ?? zoomLevels[0];
+        }
+        zoomTo(value, false);
     }
 
     function indexOfTab(id) {
@@ -472,6 +514,8 @@ FloatingWindow {
                     window.refreshTitle();
                 }
                 onExited: window.removeTab(window.indexOfTab(tabId))
+                sharedZoom: window.zoom
+                onZoomRequested: steps => window.zoomStep(steps)
                 onContextMenuRequested: (x, y) => {
                     terminalMenu.link = linkAt(x, y);
                     terminalMenu.linkOpenable = terminalMenu.link !== "" && canOpenLink(terminalMenu.link);
@@ -738,6 +782,21 @@ FloatingWindow {
     Shortcut {
         sequences: AppSettings.keybinds.findPrevious ?? []
         onActivated: window.currentPane?.stepFind(false)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.zoomIn ?? []
+        onActivated: window.zoomStep(1)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.zoomOut ?? []
+        onActivated: window.zoomStep(-1)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.zoomReset ?? []
+        onActivated: window.zoomTo(100, false)
     }
 
     Instantiator {

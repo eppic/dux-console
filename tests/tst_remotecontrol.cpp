@@ -164,6 +164,30 @@ private slots:
 		QVERIFY(error.contains("999999998"));
 	}
 
+	void broadcastReachesTheOtherWindowsOnly() {
+		RemoteControl mine;
+		QSignalSpy own(&mine, &RemoteControl::requested);
+		const auto otherPath = RemoteControl::socketDirectory() + QStringLiteral("/%1.sock").arg(::getppid());
+		const int listener = listenAt(otherPath);
+		QVERIFY(listener >= 0);
+		auto heard = std::async(std::launch::async, [listener] {
+			const int c = ::accept(listener, nullptr, nullptr);
+			char buf[512];
+			const auto n = ::read(c, buf, sizeof(buf));
+			(void) ::write(c, "{\"ok\":true}\n", 12);
+			::close(c);
+			return QByteArray(buf, n > 0 ? n : 0);
+		});
+		mine.broadcast({{"action", "zoom"}, {"percent", 150}});
+		const auto request = QJsonDocument::fromJson(wait(heard).trimmed()).object();
+		QCOMPARE(request.value("action").toString(), QString("zoom"));
+		QCOMPARE(request.value("percent").toInt(), 150);
+		QTest::qWait(50);
+		QCOMPARE(own.count(), 0);
+		::close(listener);
+		QFile::remove(otherPath);
+	}
+
 	void socketIsPrivate() {
 		RemoteControl server;
 		struct stat st {};

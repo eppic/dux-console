@@ -1627,6 +1627,12 @@ void TerminalItem::wheelEvent(QWheelEvent* e) {
 	this->mWheelAccum -= steps * 120;
 
 	const bool force = e->modifiers() & Qt::ShiftModifier;
+	// Ctrl+wheel zooms, unless the app takes the mouse.
+	if (this->mZoomWheel && (e->modifiers() & Qt::ControlModifier) && !this->mouseTracking()) {
+		emit this->zoomRequested(steps);
+		e->accept();
+		return;
+	}
 	if (this->mouseTracking() && !force) {
 		const auto button = steps > 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE;
 		for (int i = 0; i < std::abs(steps); i++) this->sendMouse(GHOSTTY_MOUSE_ACTION_PRESS, button, e->position(), e->modifiers());

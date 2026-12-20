@@ -31,6 +31,9 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString findBarPosition READ findBarPosition NOTIFY changed)
 	Q_PROPERTY(QString allAction READ allAction NOTIFY changed)
 	Q_PROPERTY(QString linkClick READ linkClick NOTIFY changed)
+	Q_PROPERTY(QString zoomScope READ zoomScope NOTIFY changed)
+	Q_PROPERTY(bool zoomWheel READ zoomWheel NOTIFY changed)
+	Q_PROPERTY(bool zoomHint READ zoomHint NOTIFY changed)
 	Q_PROPERTY(QVariantMap keybinds READ keybinds NOTIFY changed)
 
 public:
@@ -52,6 +55,9 @@ public:
 		QString findBarPosition = QStringLiteral("topRight");
 		QString allAction = QStringLiteral("selectAndCopy"); // selectAndCopy | copy | select: what "all" in the menu and its key do
 		QString linkClick = QStringLiteral("ctrl"); // ctrl | click | off: how a link is opened
+		QString zoomScope = QStringLiteral("tab"); // tab | window | all: what zooming changes; it starts at fontSize
+		bool zoomWheel = true; // Ctrl+wheel zooms
+		bool zoomHint = true;  // the zoom level shows for a moment after it changed
 		// action -> key sequences; an empty list disables the action
 		std::map<QString, QStringList> keybinds = defaultKeybinds();
 
@@ -85,6 +91,9 @@ public:
 	[[nodiscard]] QString findBarPosition() const { return this->mValues.findBarPosition; }
 	[[nodiscard]] QString allAction() const { return this->mValues.allAction; }
 	[[nodiscard]] QString linkClick() const { return this->mValues.linkClick; }
+	[[nodiscard]] QString zoomScope() const { return this->mValues.zoomScope; }
+	[[nodiscard]] bool zoomWheel() const { return this->mValues.zoomWheel; }
+	[[nodiscard]] bool zoomHint() const { return this->mValues.zoomHint; }
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
 	[[nodiscard]] QVariantMap keybinds() const;
 

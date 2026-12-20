@@ -36,6 +36,8 @@ public:
 
 	// Answers request `id`; the UI calls it once per requested().
 	Q_INVOKABLE void reply(int id, const QVariantMap& answer);
+	// Sends `request` to every other running window without waiting for their answers.
+	Q_INVOKABLE void broadcast(const QVariantMap& request);
 	// Brings the window forward, with the caller's activation token when it sent one.
 	Q_INVOKABLE void activateWindow(const QString& token);
 
