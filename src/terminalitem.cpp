@@ -7,6 +7,7 @@
 #include <utility>
 
 #include <QCursor>
+#include <QDebug>
 #include <QDesktopServices>
 #include <QDir>
 #include <QElapsedTimer>
@@ -16,11 +17,11 @@
 #include <QKeyEvent>
 #include <QPainter>
 #include <QPainterPath>
-#include <QProcess>
 #include <QRegularExpression>
 #include <QStyleHints>
 #include <QThread>
 
+#include "commandline.hpp"
 #include "links.hpp"
 
 namespace {
@@ -32,6 +33,9 @@ constexpr int MaxMatches = 100000;
 constexpr int MarkResolution = 1024; // marks closer than this part of the bar are one
 constexpr int MaxLinkRows = 20;       // how far up and down a link is followed across wrapped rows
 
+constexpr int StartFallbackMs = 1000;
+// Set on a window once it was shown: terminals added to it later start right away.
+constexpr const char* WindowShownProperty = "starchConsoleShown";
 constexpr int AutoscrollMs = 50;      // one row per tick near the edge, faster further out
 
 // Event times for the selection gesture, which counts double and triple clicks by them.
@@ -193,6 +197,9 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	for (auto* event: {this->mPressEvent, this->mDragEvent, this->mTickEvent}) {
 		ghostty_selection_gesture_event_set(event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_WORD_BOUNDARY_CODEPOINTS, &boundaries);
 	}
+	this->mStartFallback.setSingleShot(true);
+	this->mStartFallback.setInterval(StartFallbackMs);
+	QObject::connect(&this->mStartFallback, &QTimer::timeout, this, [this] { this->ensureStarted(true); });
 	this->mAutoscroll.setInterval(AutoscrollMs);
 	QObject::connect(&this->mAutoscroll, &QTimer::timeout, this, &TerminalItem::autoscrollTick);
 
@@ -487,12 +494,41 @@ void TerminalItem::recalcGrid() {
 }
 
 void TerminalItem::start() {
+	this->ensureStarted(true);
+}
+
+bool TerminalItem::windowShown() const {
+	const auto* window = this->window();
+	return window && (window->isExposed() || window->property(WindowShownProperty).toBool());
+}
+
+void TerminalItem::itemChange(ItemChange change, const ItemChangeData& value) {
+	QQuickPaintedItem::itemChange(change, value);
+	if (change != ItemSceneChange) return;
+	if (this->mWatchedWindow) this->mWatchedWindow->removeEventFilter(this);
+	this->mWatchedWindow = value.window;
+	if (this->mWatchedWindow && !this->mStarted) this->mWatchedWindow->installEventFilter(this);
 	this->ensureStarted();
 }
 
-void TerminalItem::ensureStarted() {
+// The window's first expose: it has its real size now.
+bool TerminalItem::eventFilter(QObject* watched, QEvent* event) {
+	if (event->type() == QEvent::Expose && watched == this->mWatchedWindow && this->mWatchedWindow->isExposed()) {
+		this->mWatchedWindow->setProperty(WindowShownProperty, true);
+		QMetaObject::invokeMethod(this, [this] { this->ensureStarted(); }, Qt::QueuedConnection);
+	}
+	return QQuickPaintedItem::eventFilter(watched, event);
+}
+
+void TerminalItem::ensureStarted(bool force) {
 	if (this->mStarted || !this->mComplete || this->width() <= 0 || this->height() <= 0) return;
+	if (!force && !this->windowShown()) {
+		if (!this->mStartFallback.isActive()) this->mStartFallback.start();
+		return;
+	}
 	this->mStarted = true;
+	this->mStartFallback.stop();
+	if (this->mWatchedWindow) this->mWatchedWindow->removeEventFilter(this);
 
 	QString program;
 	QStringList args;
@@ -500,10 +536,11 @@ void TerminalItem::ensureStarted() {
 		program = this->mArguments.first();
 		args = this->mArguments.mid(1);
 	} else if (!this->mCommand.isEmpty()) {
-		auto parts = QProcess::splitCommand(this->mCommand);
-		if (!parts.isEmpty()) {
-			program = parts.takeFirst();
-			args = parts;
+		if (auto parts = splitCommandLine(this->mCommand); !parts) {
+			qWarning() << "command has a quote that is not closed, starting the shell instead:" << this->mCommand;
+		} else if (!parts->isEmpty()) {
+			program = parts->takeFirst();
+			args = *parts;
 		}
 	}
 	if (program.isEmpty()) {

@@ -5,6 +5,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QQuickWindow>
 #include <QWheelEvent>
 #include <QSignalSpy>
 #include <QStyleHints>
@@ -51,10 +52,11 @@ class TstTerminalItem: public QObject {
 		item->setFontFamily("monospace");
 		item->setPaddingX(0);
 		item->setPaddingY(0);
-		item->setCommand("/bin/sh -c \"" + shellCommand + "\"");
+		item->setArguments({"/bin/sh", "-c", shellCommand}); // exactly as written, no quoting rules
 		item->setWorkingDirectory("/tmp");
 		item->setSize({w, h});
 		item->complete();
+		item->start(); // no window to wait for
 		return item;
 	}
 
@@ -583,6 +585,7 @@ private slots:
 		item->setCommand("/bin/sh -c \"seq 1 300; sleep 3\"");
 		item->setSize({640, 100});
 		item->complete();
+		item->start();
 		QTRY_VERIFY_WITH_TIMEOUT(item->screenText().contains("300"), 3000);
 		QCOMPARE(item->scrollbackCount(), 50);
 	}
@@ -934,6 +937,58 @@ private slots:
 		hover(t.get(), cellCenter(t.get(), 3, 0), Qt::ControlModifier);
 		QCOMPARE(t->hoveredLink(), QString("https://example.org/underlined"));
 		QVERIFY(underlined());
+	}
+
+	// ---- program start ----------------------------------------------------------
+
+	// QML sizes the item before it is in its window; the program waits for the window to show,
+	// so it starts with the real size.
+	void programStartsWhenTheWindowShowsWithItsSize() {
+		auto t = std::make_unique<TestItem>();
+		t->setFontFamily("monospace");
+		t->setPaddingX(0);
+		t->setPaddingY(0);
+		t->setCommand("/bin/sh -c \"stty size; sleep 5\"");
+		t->setSize({320, 160}); // provisional
+		t->complete();
+		QTest::qWait(100);
+		QVERIFY(!t->running());
+
+		QQuickWindow window;
+		window.resize(800, 400);
+		t->setParentItem(window.contentItem());
+		t->setSize({800, 400});
+		QVERIFY(!t->running()); // not shown yet
+		window.show();
+		QTRY_VERIFY_WITH_TIMEOUT(t->running(), 3000);
+		const auto size = QStringLiteral("%1 %2").arg(t->rows()).arg(t->columns());
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains(size), 3000);
+
+		// A terminal added to a window that was shown starts right away.
+		auto second = std::make_unique<TestItem>();
+		second->setCommand("sleep 5");
+		second->setParentItem(window.contentItem());
+		second->setSize({800, 400});
+		second->complete();
+		QVERIFY(second->running());
+	}
+
+	void programStartsAnywayWhenTheWindowNeverShows() {
+		auto t = std::make_unique<TestItem>();
+		t->setCommand("sleep 5");
+		t->setSize({320, 160});
+		t->complete();
+		QVERIFY(!t->running());
+		QTRY_VERIFY_WITH_TIMEOUT(t->running(), 3000);
+	}
+
+	void commandSplitsLikeAShell() {
+		auto t = std::make_unique<TestItem>();
+		t->setCommand("sh -c 'printf \"%s|%s\" one \"two words\"; sleep 3'");
+		t->setSize({640, 200});
+		t->complete();
+		t->start();
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("one|two words"), 3000);
 	}
 
 	void environmentIdentifiesTerminal() {

@@ -4,6 +4,8 @@
 #include <QColor>
 #include <QElapsedTimer>
 #include <QFont>
+#include <QPointer>
+#include <QQuickWindow>
 #include <QQuickPaintedItem>
 #include <QTimer>
 #include <QVariantList>
@@ -158,7 +160,7 @@ public:
 	Q_INVOKABLE void copyAll();
 	// Empties the history and the screen, keeping the prompt (see the definition).
 	Q_INVOKABLE void clearScreen();
-	// Start the shell now instead of when the item first gets a usable size.
+	// Start the program now instead of when the window first shows (see ensureStarted).
 	Q_INVOKABLE void start();
 	// Marks every match of `text` and makes the one nearest above the bottom of the view current.
 	// An empty text ends the search. Nothing is found while a full-screen app shows.
@@ -202,6 +204,8 @@ signals:
 protected:
 	void componentComplete() override;
 	void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
+	void itemChange(ItemChange change, const ItemChangeData& value) override;
+	bool eventFilter(QObject* watched, QEvent* event) override;
 	void keyPressEvent(QKeyEvent* event) override;
 	void keyReleaseEvent(QKeyEvent* event) override;
 	void focusInEvent(QFocusEvent* event) override;
@@ -237,7 +241,11 @@ private:
 	void applyCursorDefaults();
 	void applyScrollbackLimit();
 	void recalcGrid();
-	void ensureStarted();
+	// Starts the program once the item has a size and its window has been shown: before that
+	// the size is provisional, and programs that read it only once would keep it. `force` skips
+	// waiting for the window.
+	void ensureStarted(bool force = false);
+	[[nodiscard]] bool windowShown() const;
 	void refreshScrollState();
 	void scheduleScrollChanged();
 	void clearSelection();
@@ -400,6 +408,8 @@ private:
 	int mCols = 80;
 	int mRows = 24;
 	bool mStarted = false;
+	QTimer mStartFallback; // starts the program anyway if the window is never shown
+	QPointer<QQuickWindow> mWatchedWindow;
 	bool mComplete = false;
 
 	int mScrollbackMax = 10000;
