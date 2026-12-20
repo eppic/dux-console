@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import Starch.Console
 import qs.DCommon.Common
 import qs.DCommon.Widgets
+import qs.Services
 
 // Find in a terminal's history and screen, floating at its top right like the Dux Edit find bar.
 // The terminal does the matching; this keeps the query and the options.
@@ -66,10 +67,14 @@ Item {
             terminal.search(findField.text, caseButton.checked, wordButton.checked, regexButton.checked);
     }
 
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.topMargin: Style.spacingS
-    anchors.rightMargin: Style.spacingL
+    // settings.json "findBarPosition": a corner, or the middle of the top or bottom edge.
+    readonly property string position: AppSettings.findBarPosition
+    readonly property bool atBottom: position.startsWith("bottom")
+    readonly property real margin: Style.spacingS
+
+    // The scrollbar runs along the right edge; the bar keeps clear of it there.
+    x: position.endsWith("Left") ? margin : position.endsWith("Center") ? (parent.width - width) / 2 : parent.width - width - Style.spacingL
+    y: atBottom ? parent.height - height - margin : margin
     width: Math.min(parent.width - Style.spacingL * 2, 560)
     height: pill.height
     visible: opened

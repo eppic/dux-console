@@ -91,6 +91,17 @@ private slots:
 		QCOMPARE(v.scrollbar, QString("auto"));
 	}
 
+	void findBarPositions() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.findBarPosition, QString("topRight"));
+		for (const auto* p: {"topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"}) {
+			QVERIFY(ConsoleSettings::parse(QStringLiteral(R"({"findBarPosition": "%1"})").arg(p).toUtf8(), v));
+			QCOMPARE(v.findBarPosition, QString(p));
+		}
+		QVERIFY(ConsoleSettings::parse(R"({"findBarPosition": "middleLeft"})", v));
+		QCOMPARE(v.findBarPosition, QString("topRight"));
+	}
+
 	void allActionModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.allAction, QString("selectAndCopy"));
