@@ -24,6 +24,8 @@ add_library(starch-console-core STATIC
     src/consolesettings.hpp
     src/launchoptions.cpp
     src/launchoptions.hpp
+    src/links.cpp
+    src/links.hpp
     src/pty.cpp
     src/pty.hpp
     src/remotecontrol.cpp

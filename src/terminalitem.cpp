@@ -4,8 +4,10 @@
 #include <cmath>
 #include <climits>
 #include <cstring>
+#include <utility>
 
 #include <QCursor>
+#include <QDesktopServices>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -19,6 +21,8 @@
 #include <QStyleHints>
 #include <QThread>
 
+#include "links.hpp"
+
 namespace {
 
 constexpr int BlinkMs = 530;
@@ -26,6 +30,7 @@ constexpr int WheelLines = 3;
 constexpr int SearchRefreshMs = 150;
 constexpr int MaxMatches = 100000;
 constexpr int MarkResolution = 1024; // marks closer than this part of the bar are one
+constexpr int MaxLinkRows = 20;       // how far up and down a link is followed across wrapped rows
 
 QElapsedTimer gLastDoubleClick; // NOLINT: UI-thread only
 
@@ -332,6 +337,13 @@ void TerminalItem::setPalette(const QVariantList& v) {
 	this->applyColors();
 }
 
+void TerminalItem::setLinkClick(const QString& v) {
+	if (v == this->mLinkClick) return;
+	this->mLinkClick = v;
+	emit this->linkClickChanged();
+	this->updateHoveredLink();
+}
+
 void TerminalItem::setArguments(const QStringList& v) {
 	if (v == this->mArguments) return;
 	this->mArguments = v;
@@ -445,6 +457,7 @@ void TerminalItem::recalcGrid() {
 	// Long lines were wrapped anew: the matches are found again right away.
 	this->mGeneration++;
 	if (!this->mSearchQuery.isEmpty()) this->runSearch(true);
+	if (this->mPointerInside) this->updateHoveredLink();
 	emit this->gridChanged();
 	this->update();
 }
@@ -515,6 +528,7 @@ void TerminalItem::onOutputParsed() {
 	this->mBlinkOn = true;
 	this->refreshScrollState();
 	this->terminalChanged();
+	if (this->mPointerInside) this->updateHoveredLink();
 	this->update();
 }
 
@@ -607,6 +621,7 @@ void TerminalItem::setScrollOffset(int v) {
 	target.value.row = static_cast<size_t>(this->historyRows() - v);
 	ghostty_terminal_scroll_viewport(this->mTerm, target);
 	this->mCachedOffset = this->scrollOffset();
+	if (this->mPointerInside) this->updateHoveredLink();
 	this->update();
 	emit this->scrollChanged();
 }
@@ -857,9 +872,13 @@ void TerminalItem::paint(QPainter* p) {
 	int viewTop = 0;
 	int shift = 0;
 	bool showMatches = false;
+	Link link;
+	int linkTop = 0;
 	{
 		const auto lock = this->lockTerminal();
 		ghostty_render_state_begin_update(this->mRender, this->mTerm);
+		link = this->mHoverLink;
+		if (link.valid()) linkTop = static_cast<int>(this->scrollbar().offset);
 		if (!this->mMatches.empty() && !this->altScreen() && this->searchShift(&shift)) {
 			viewTop = static_cast<int>(this->scrollbar().offset);
 			showMatches = true;
@@ -898,6 +917,7 @@ void TerminalItem::paint(QPainter* p) {
 		GhosttyStyle style {};
 		int width = 1;
 		bool selected = false;
+		bool link = false; // underlined as the link under the pointer
 	};
 	std::vector<Cell> row(static_cast<size_t>(this->mCols));
 	Cell cursorCell;
@@ -927,6 +947,7 @@ void TerminalItem::paint(QPainter* p) {
 			if (cell.style.flags & GHOSTTY_STYLE_FLAG_INVERSE) std::swap(cell.fg, cell.bg);
 			if (cell.style.flags & GHOSTTY_STYLE_FLAG_FAINT) cell.fg = mix(cell.bg, cell.fg, 0.6);
 			cell.selected = hasSelection && c >= rowSelection.start_x && c <= rowSelection.end_x;
+			cell.link = false;
 			if (cell.selected) {
 				cell.bg = this->mSelectionColor;
 				cell.fg = this->mSelectionText;
@@ -961,6 +982,15 @@ void TerminalItem::paint(QPainter* p) {
 			}
 		}
 
+		if (link.valid()) {
+			const int sy = linkTop + r;
+			if (sy >= link.startY && sy <= link.endY) {
+				const int from = sy == link.startY ? link.startX : 0;
+				const int to = sy == link.endY ? std::min(link.endX, this->mCols - 1) : this->mCols - 1;
+				for (int x = from; x <= to; x++) row[static_cast<size_t>(x)].link = true;
+			}
+		}
+
 		if (cursor.viewport_has_value && cursor.viewport_y == r && cursor.viewport_x < this->mCols) {
 			cursorCell = row[cursor.viewport_x];
 		}
@@ -992,6 +1022,11 @@ void TerminalItem::paint(QPainter* p) {
 			}
 
 			const int underline = GHOSTTY_STYLE_UNDERLINE(cell.style);
+			if (cell.link && underline != GHOSTTY_SGR_UNDERLINE_SINGLE) {
+				p->setPen(QPen(cell.fg, 1));
+				const qreal uy = std::min(y + this->mAscent + 1.5, y + this->mCellH - 1);
+				p->drawLine(QPointF(cx, uy), QPointF(cx + w, uy));
+			}
 			if (underline != GHOSTTY_SGR_UNDERLINE_NONE) {
 				QColor color = cell.fg;
 				if (cell.style.underline_color.tag == GHOSTTY_STYLE_COLOR_RGB) color = fromRgb(cell.style.underline_color.value.rgb);
@@ -1129,6 +1164,7 @@ void TerminalItem::keyPressEvent(QKeyEvent* e) {
 	const bool ctrl = m & Qt::ControlModifier;
 	const bool shift = m & Qt::ShiftModifier;
 
+	this->trackLinkKeys(e, true);
 	if (isModifierKey(key)) { e->ignore(); return; }
 
 	// app shortcuts
@@ -1151,6 +1187,7 @@ void TerminalItem::keyPressEvent(QKeyEvent* e) {
 
 // Only apps using the Kitty keyboard protocol hear releases; for the rest this writes nothing.
 void TerminalItem::keyReleaseEvent(QKeyEvent* e) {
+	this->trackLinkKeys(e, false);
 	if (e->isAutoRepeat() || !this->mKeysDown.remove(e->key())) { e->ignore(); return; }
 	this->sendKey(e, GHOSTTY_KEY_ACTION_RELEASE);
 	e->accept();
@@ -1170,6 +1207,9 @@ void TerminalItem::focusInEvent(QFocusEvent* /*event*/) {
 
 void TerminalItem::focusOutEvent(QFocusEvent* /*event*/) {
 	this->mKeysDown.clear();
+	// Keys released elsewhere are never heard of.
+	this->mPointerMods = Qt::NoModifier;
+	this->updateHoveredLink();
 	if (this->modeEnabled(GHOSTTY_MODE_FOCUS_EVENT)) {
 		uint8_t buf[8];
 		size_t written = 0;
@@ -1271,6 +1311,18 @@ void TerminalItem::mousePressEvent(QMouseEvent* e) {
 
 	if (e->button() != Qt::LeftButton) { e->ignore(); return; }
 
+	// A link opens when the button is let go on it. With Ctrl+click nothing is selected; a plain
+	// click still selects when the mouse moves away before it is let go.
+	this->mPressedLink.clear();
+	if (this->linkKeysHeld(e->modifiers())) {
+		this->mPressedLink = this->linkAtPosition(e->position()).uri;
+		if (!this->mPressedLink.isEmpty() && this->mLinkClick != QLatin1String("click")) {
+			this->clearSelection();
+			e->accept();
+			return;
+		}
+	}
+
 	GhosttyGridRef ref {};
 	if (ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(e->position()), &ref) != GHOSTTY_SUCCESS) { e->accept(); return; }
 
@@ -1323,6 +1375,17 @@ void TerminalItem::mouseReleaseEvent(QMouseEvent* e) {
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_RELEASE)) { e->accept(); return; }
 	if (e->button() != Qt::LeftButton) return;
 	this->mSelecting = false;
+	const auto pressed = std::exchange(this->mPressedLink, QString());
+	if (!pressed.isEmpty() && !this->hasSelection() && this->linkAtPosition(e->position()).uri == pressed) {
+		// The second click of a double click does not open it again.
+		const bool again = pressed == this->mLastOpenedLink && this->mLastOpened.isValid()
+		                && this->mLastOpened.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval();
+		if (!again) this->openLink(pressed);
+		this->mLastOpenedLink = pressed;
+		this->mLastOpened.start();
+		e->accept();
+		return;
+	}
 	this->setPrimarySelectionText();
 	e->accept();
 }
@@ -1331,6 +1394,8 @@ void TerminalItem::mouseDoubleClickEvent(QMouseEvent* e) {
 	const auto lock = this->lockTerminal();
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_PRESS)) { e->accept(); return; }
 	if (e->button() != Qt::LeftButton) return;
+	// Ctrl+double click on a link opens it (once) and selects nothing.
+	if (!this->mPressedLink.isEmpty() && this->mLinkClick != QLatin1String("click")) { e->accept(); return; }
 
 	GhosttyGridRef ref {};
 	if (ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(e->position()), &ref) != GHOSTTY_SUCCESS) return;
@@ -1348,7 +1413,25 @@ void TerminalItem::mouseDoubleClickEvent(QMouseEvent* e) {
 	e->accept();
 }
 
+void TerminalItem::hoverEnterEvent(QHoverEvent* e) {
+	this->mPointerInside = true;
+	this->mPointer = e->position();
+	this->mPointerMods = e->modifiers();
+	this->updateHoveredLink();
+	e->ignore();
+}
+
+void TerminalItem::hoverLeaveEvent(QHoverEvent* e) {
+	this->mPointerInside = false;
+	this->updateHoveredLink();
+	e->ignore();
+}
+
 void TerminalItem::hoverMoveEvent(QHoverEvent* e) {
+	this->mPointerInside = true;
+	this->mPointer = e->position();
+	this->mPointerMods = e->modifiers();
+	this->updateHoveredLink();
 	if (!this->mouseTracking()) { e->ignore(); return; }
 	// The encoder only reports motion if the app asked for it.
 	this->sendMouse(GHOSTTY_MOUSE_ACTION_MOTION, GHOSTTY_MOUSE_BUTTON_UNKNOWN, e->position(), e->modifiers());
@@ -1376,6 +1459,169 @@ void TerminalItem::wheelEvent(QWheelEvent* e) {
 	e->accept();
 }
 
+// ---- links ------------------------------------------------------------------------
+
+bool TerminalItem::canOpenLink(const QString& link) const {
+	return links::openableUrl(link).isValid();
+}
+
+bool TerminalItem::openLink(const QString& link) const {
+	const auto url = links::openableUrl(link);
+	if (!url.isValid()) return false;
+	return QDesktopServices::openUrl(url);
+}
+
+QString TerminalItem::linkAt(qreal x, qreal y) const {
+	return this->linkAtPosition({x, y}).uri;
+}
+
+bool TerminalItem::linkKeysHeld(Qt::KeyboardModifiers mods) const {
+	if (this->mLinkClick == QLatin1String("off")) return false;
+	Qt::KeyboardModifiers needed;
+	if (this->mLinkClick != QLatin1String("click")) needed |= Qt::ControlModifier;
+	if ((mods & needed) != needed) return false;
+	// An app that takes the mouse gets plain clicks; Shift keeps them here, as for selecting.
+	return !this->mouseTracking() || (mods & Qt::ShiftModifier);
+}
+
+TerminalItem::Link TerminalItem::linkAtPosition(const QPointF& p) const {
+	if (this->mLinkClick == QLatin1String("off")) return {};
+	const int col = static_cast<int>(std::floor((p.x() - this->mPaddingX) / this->mCellW));
+	const int row = static_cast<int>(std::floor((p.y() - this->mPaddingY) / this->mCellH));
+	if (col < 0 || col >= this->mCols || row < 0 || row >= this->mRows) return {};
+	return this->linkAtCell(col, row);
+}
+
+// A hyperlink a program set (OSC 8) wins over a URL in the text.
+TerminalItem::Link TerminalItem::linkAtCell(int col, int viewportRow) const {
+	const auto lock = this->lockTerminal();
+	const int y = static_cast<int>(this->scrollbar().offset) + viewportRow;
+	auto link = this->hyperlinkAt(col, y);
+	if (!link.valid()) link = this->urlAt(col, y);
+	return link;
+}
+
+QString TerminalItem::hyperlinkUri(int x, int y) const {
+	const auto lock = this->lockTerminal();
+	GhosttyGridRef ref {};
+	if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, x, y), &ref) != GHOSTTY_SUCCESS) return {};
+	uint8_t buf[512];
+	size_t len = 0;
+	const auto result = ghostty_grid_ref_hyperlink_uri(&ref, buf, sizeof(buf), &len);
+	if (result == GHOSTTY_SUCCESS) return QString::fromUtf8(reinterpret_cast<const char*>(buf), static_cast<qsizetype>(len));
+	if (result != GHOSTTY_OUT_OF_SPACE) return {};
+	QByteArray big(static_cast<qsizetype>(len), '\0');
+	if (ghostty_grid_ref_hyperlink_uri(&ref, reinterpret_cast<uint8_t*>(big.data()), len, &len) != GHOSTTY_SUCCESS) return {};
+	return QString::fromUtf8(big.constData(), static_cast<qsizetype>(len));
+}
+
+// The run of cells around (x, y) that carry the same hyperlink, across rows.
+TerminalItem::Link TerminalItem::hyperlinkAt(int x, int y) const {
+	const auto lock = this->lockTerminal();
+	auto uri = this->hyperlinkUri(x, y);
+	if (uri.isEmpty() && x > 0) {
+		// The right half of a wide character belongs to the cell before it.
+		uri = this->hyperlinkUri(x - 1, y);
+		if (!uri.isEmpty()) x--;
+	}
+	if (uri.isEmpty()) return {};
+
+	const int first = this->historyRows() - this->scrollbackCount();
+	const int total = static_cast<int>(this->scrollbar().total);
+	const int maxCells = MaxLinkRows * this->mCols;
+	Link link {y, x, y, x, uri};
+	// Walks cell by cell while the link goes on; a cell between two parts of it (the empty half
+	// of a wide character) does not end it.
+	auto walk = [&](int dir, int* endX, int* endY) {
+		int cx = *endX;
+		int cy = *endY;
+		for (int i = 0; i < maxCells; i++) {
+			cx += dir;
+			if (cx < 0) { cx = this->mCols - 1; cy--; }
+			if (cx >= this->mCols) { cx = 0; cy++; }
+			if (cy < first || cy >= total) return;
+			if (this->hyperlinkUri(cx, cy) == uri) {
+				*endX = cx;
+				*endY = cy;
+			} else if (std::abs((cy - *endY) * this->mCols + (cx - *endX)) > 1) {
+				return; // two cells in a row without it
+			}
+		}
+	};
+	walk(-1, &link.startX, &link.startY);
+	walk(1, &link.endX, &link.endY);
+	return link;
+}
+
+// A URL written out in the text, found in the whole line the cell is part of (wrapped rows joined).
+TerminalItem::Link TerminalItem::urlAt(int x, int y) const {
+	const auto lock = this->lockTerminal();
+	const int first = this->historyRows() - this->scrollbackCount();
+	const int total = static_cast<int>(this->scrollbar().total);
+	int start = y;
+	while (start > first && y - start < MaxLinkRows && this->rowWraps(start - 1)) start--;
+	int end = y;
+	while (end + 1 < total && end - y < MaxLinkRows && this->rowWraps(end)) end++;
+
+	QString text;
+	std::vector<TextCell> cells;
+	for (int row = start; row <= end; row++) {
+		qsizetype contentEnd = 0;
+		this->appendRowText(row, text, cells, &contentEnd);
+	}
+	const auto at = std::find_if(cells.begin(), cells.end(), [x, y](const TextCell& c) {
+		return c.y == y && c.x <= x && x < c.x + c.width;
+	});
+	if (at == cells.end()) return {};
+	const auto index = static_cast<qsizetype>(at - cells.begin());
+
+	for (const auto& span: links::findUrls(text)) {
+		if (index < span.start || index >= span.start + span.length) continue;
+		const auto& a = cells[static_cast<size_t>(span.start)];
+		const auto& b = cells[static_cast<size_t>(span.start + span.length - 1)];
+		return {a.y, a.x, b.y, b.x + b.width - 1, text.mid(span.start, span.length)};
+	}
+	return {};
+}
+
+void TerminalItem::updateHoveredLink() {
+	Link link;
+	if (this->mPointerInside && this->linkKeysHeld(this->mPointerMods)) link = this->linkAtPosition(this->mPointer);
+	if (link == this->mHoverLink) return;
+	this->mHoverLink = link;
+	this->setCursor(QCursor(link.valid() && this->canOpenLink(link.uri) ? Qt::PointingHandCursor : Qt::IBeamCursor));
+	emit this->hoveredLinkChanged();
+	this->update();
+}
+
+bool TerminalItem::hoveredLinkOpenable() const {
+	return this->mHoverLink.valid() && this->canOpenLink(this->mHoverLink.uri);
+}
+
+QRectF TerminalItem::hoveredLinkRect() const {
+	if (!this->mHoverLink.valid()) return {};
+	const auto lock = this->lockTerminal();
+	const int top = static_cast<int>(this->scrollbar().offset);
+	const auto& l = this->mHoverLink;
+	const int r0 = std::clamp(l.startY - top, 0, this->mRows - 1);
+	const int r1 = std::clamp(l.endY - top, 0, this->mRows - 1);
+	const int x0 = l.startY == l.endY ? l.startX : 0;
+	const int x1 = l.startY == l.endY ? l.endX : this->mCols - 1;
+	return {this->mPaddingX + x0 * this->mCellW, this->mPaddingY + r0 * this->mCellH,
+	    (x1 - x0 + 1) * this->mCellW, (r1 - r0 + 1) * this->mCellH};
+}
+
+void TerminalItem::trackLinkKeys(QKeyEvent* e, bool pressed) {
+	auto mods = e->modifiers();
+	Qt::KeyboardModifier own = Qt::NoModifier;
+	if (e->key() == Qt::Key_Control) own = Qt::ControlModifier;
+	else if (e->key() == Qt::Key_Shift) own = Qt::ShiftModifier;
+	if (own != Qt::NoModifier) mods.setFlag(own, pressed);
+	if (mods == this->mPointerMods) return;
+	this->mPointerMods = mods;
+	this->updateHoveredLink();
+}
+
 // ---- search -----------------------------------------------------------------------
 
 int TerminalItem::searchCurrent() const {
@@ -1397,6 +1643,53 @@ bool TerminalItem::searchShift(int* out) const {
 	return true;
 }
 
+bool TerminalItem::appendRowText(int y, QString& text, std::vector<TextCell>& cells, qsizetype* contentEnd) const {
+	const auto lock = this->lockTerminal();
+	*contentEnd = text.size();
+	bool wraps = false;
+	for (int x = 0; x < this->mCols; x++) {
+		GhosttyGridRef ref {};
+		if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, x, y), &ref) != GHOSTTY_SUCCESS) break;
+		if (x == 0) {
+			GhosttyRow row = 0;
+			if (ghostty_grid_ref_row(&ref, &row) == GHOSTTY_SUCCESS) ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wraps);
+		}
+		GhosttyCell cell = 0;
+		ghostty_grid_ref_cell(&ref, &cell);
+		GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+		ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+		if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) continue;
+		const TextCell at {y, static_cast<uint16_t>(x), static_cast<uint16_t>(wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : 1)};
+
+		uint32_t codepoints[16];
+		size_t count = 0;
+		if (ghostty_grid_ref_graphemes(&ref, codepoints, 16, &count) == GHOSTTY_SUCCESS && count > 0) {
+			const auto chars = QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(std::min<size_t>(count, 16)));
+			for (const QChar ch: chars) {
+				text += ch;
+				cells.push_back(at);
+			}
+			*contentEnd = text.size();
+		} else {
+			text += QLatin1Char(' ');
+			cells.push_back(at);
+		}
+	}
+	return wraps;
+}
+
+bool TerminalItem::rowWraps(int y) const {
+	const auto lock = this->lockTerminal();
+	GhosttyGridRef ref {};
+	GhosttyRow row = 0;
+	bool wraps = false;
+	if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, 0, y), &ref) == GHOSTTY_SUCCESS
+	    && ghostty_grid_ref_row(&ref, &row) == GHOSTTY_SUCCESS) {
+		ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wraps);
+	}
+	return wraps;
+}
+
 // History and screen as one text: a line the terminal wrapped is joined with the next, every
 // other line ends in '\n'. Rows past scrollbackLines are left out, the view never shows them.
 void TerminalItem::readSearchText() {
@@ -1410,37 +1703,8 @@ void TerminalItem::readSearchText() {
 	const int total = static_cast<int>(this->scrollbar().total);
 	const int first = this->historyRows() - this->scrollbackCount();
 	for (int y = first; y < total; y++) {
-		qsizetype contentEnd = this->mSearchText.size();
-		bool wraps = false;
-		for (int x = 0; x < this->mCols; x++) {
-			GhosttyGridRef ref {};
-			if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, x, y), &ref) != GHOSTTY_SUCCESS) break;
-			if (x == 0) {
-				GhosttyRow row = 0;
-				if (ghostty_grid_ref_row(&ref, &row) == GHOSTTY_SUCCESS) ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wraps);
-			}
-			GhosttyCell cell = 0;
-			ghostty_grid_ref_cell(&ref, &cell);
-			GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
-			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
-			if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL || wide == GHOSTTY_CELL_WIDE_SPACER_HEAD) continue;
-			const TextCell at {y, static_cast<uint16_t>(x), static_cast<uint16_t>(wide == GHOSTTY_CELL_WIDE_WIDE ? 2 : 1)};
-
-			uint32_t codepoints[16];
-			size_t count = 0;
-			if (ghostty_grid_ref_graphemes(&ref, codepoints, 16, &count) == GHOSTTY_SUCCESS && count > 0) {
-				const auto text = QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(std::min<size_t>(count, 16)));
-				for (const QChar ch: text) {
-					this->mSearchText += ch;
-					this->mSearchCells.push_back(at);
-				}
-				contentEnd = this->mSearchText.size();
-			} else {
-				this->mSearchText += QLatin1Char(' ');
-				this->mSearchCells.push_back(at);
-			}
-		}
-		if (!wraps) {
+		qsizetype contentEnd = 0;
+		if (!this->appendRowText(y, this->mSearchText, this->mSearchCells, &contentEnd)) {
 			this->mSearchText.truncate(contentEnd);
 			this->mSearchCells.resize(static_cast<size_t>(contentEnd));
 			this->mSearchText += QLatin1Char('\n');

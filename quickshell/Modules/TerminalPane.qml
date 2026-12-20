@@ -19,6 +19,7 @@ TerminalView {
     scrollbackLines: AppSettings.scrollbackLines
     paddingX: AppSettings.paddingX
     paddingY: AppSettings.paddingY
+    linkClick: AppSettings.linkClick
     command: AppSettings.command
     arguments: argsJson !== "" ? JSON.parse(argsJson) : []
     workingDirectory: cwd !== "" ? cwd : AppSettings.workingDirectory
@@ -64,6 +65,10 @@ TerminalView {
 
     FindBar {
         id: findBar
+        terminal: pane
+    }
+
+    LinkHint {
         terminal: pane
     }
 }

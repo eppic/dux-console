@@ -1,4 +1,5 @@
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QImage>
 #include <QKeyEvent>
@@ -10,6 +11,28 @@
 #include <QThread>
 
 #include "terminalitem.hpp"
+
+// Stands in for the browser: links the terminal opens land here.
+class UrlCatcher: public QObject {
+	Q_OBJECT
+
+public:
+	explicit UrlCatcher(const QStringList& schemes): mSchemes(schemes) {
+		for (const auto& scheme: schemes) QDesktopServices::setUrlHandler(scheme, this, "open");
+	}
+	~UrlCatcher() override {
+		for (const auto& scheme: this->mSchemes) QDesktopServices::unsetUrlHandler(scheme);
+	}
+	Q_DISABLE_COPY_MOVE(UrlCatcher)
+
+	QList<QUrl> urls;
+
+public slots:
+	void open(const QUrl& url) { this->urls << url; }
+
+private:
+	QStringList mSchemes;
+};
 
 // Lets the test drive the QML construction steps by hand.
 struct TestItem: TerminalItem {
@@ -48,6 +71,26 @@ class TstTerminalItem: public QObject {
 		const Qt::MouseButtons held = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::MouseButtons(button);
 		QMouseEvent e(type, at, at, button, held, mods);
 		QCoreApplication::sendEvent(t, &e);
+	}
+
+	static void click(TerminalItem* t, QPointF at, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+		mouse(t, QEvent::MouseButtonPress, at, Qt::LeftButton, mods);
+		mouse(t, QEvent::MouseButtonRelease, at, Qt::LeftButton, mods);
+	}
+
+	static void hover(TerminalItem* t, QPointF at, Qt::KeyboardModifiers mods = Qt::NoModifier) {
+		QHoverEvent e(QEvent::HoverMove, at, at, at, mods);
+		QCoreApplication::sendEvent(t, &e);
+	}
+
+	// Center of the cell where `text` starts on the screen (ASCII text only), or (-1, -1).
+	static QPointF textAt(TerminalItem* t, const QString& text, int offset = 0) {
+		const auto lines = t->screenText().split('\n');
+		for (int row = 0; row < lines.size(); row++) {
+			const auto col = lines[row].indexOf(text);
+			if (col >= 0) return cellCenter(t, static_cast<int>(col) + offset, row);
+		}
+		return {-1, -1};
 	}
 
 	static void wheel(TerminalItem* t, int delta, Qt::KeyboardModifiers mods = Qt::NoModifier) {
@@ -621,6 +664,167 @@ private slots:
 		QCOMPARE(img.pixelColor(corner(0, 0)).name(), QColor(200, 0, 0).name()); // a match
 		QCOMPARE(img.pixelColor(corner(1, 1)).name(), QColor(0, 200, 0).name()); // the current one, the newest
 		QCOMPARE(img.pixelColor(corner(2, 1)).name(), QColor(0, 0, 0).name());   // not a match
+	}
+
+	void findsUrlsInTheText() {
+		auto t = make("printf 'go https://example.org/x?a=1. now\\n'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("now"), 3000);
+		QCOMPARE(t->linkAt(textAt(t.get(), "example").x(), textAt(t.get(), "example").y()), QString("https://example.org/x?a=1"));
+		QCOMPARE(t->linkAt(textAt(t.get(), "https").x(), textAt(t.get(), "https").y()), QString("https://example.org/x?a=1"));
+		QCOMPARE(t->linkAt(textAt(t.get(), "go").x(), textAt(t.get(), "go").y()), QString());
+		QCOMPARE(t->linkAt(textAt(t.get(), "now").x(), textAt(t.get(), "now").y()), QString());
+		QCOMPARE(t->linkAt(textAt(t.get(), "1. now", 1).x(), textAt(t.get(), "1. now", 1).y()), QString()); // the full stop
+	}
+
+	void findsHyperlinksProgramsSet() {
+		auto t = make("printf 'see \\033]8;;https://example.org/target\\033\\\\the docs\\033]8;;\\033\\\\ here\\n'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("here"), 3000);
+		const auto docs = textAt(t.get(), "docs");
+		QCOMPARE(t->linkAt(docs.x(), docs.y()), QString("https://example.org/target"));
+		const auto the = textAt(t.get(), "the");
+		QCOMPARE(t->linkAt(the.x(), the.y()), QString("https://example.org/target"));
+		const auto here = textAt(t.get(), "here");
+		QCOMPARE(t->linkAt(here.x(), here.y()), QString());
+	}
+
+	void followsAUrlAcrossWrappedRows() {
+		const QString url = "https://example.org/a/very/long/path/that/wraps/over/rows";
+		auto t = make("printf '" + url + "\\n'; sleep 5", 240, 200);
+		QVERIFY(t->columns() < url.size());
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("rows"), 3000);
+		const auto start = cellCenter(t.get(), 2, 0);
+		const auto rest = textAt(t.get(), "rows");
+		QVERIFY(rest.y() > start.y());
+		QCOMPARE(t->linkAt(start.x(), start.y()), url);
+		QCOMPARE(t->linkAt(rest.x(), rest.y()), url);
+	}
+
+	void ctrlClickOpensALinkAndAPlainClickDoesNot() {
+		UrlCatcher catcher({"https"});
+		auto t = make("printf 'open https://example.org/ctrl now\\n'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("now"), 3000);
+		const auto at = textAt(t.get(), "example");
+
+		click(t.get(), at);
+		QVERIFY(catcher.urls.isEmpty());
+		click(t.get(), at, Qt::ControlModifier);
+		QCOMPARE(catcher.urls, QList<QUrl> {QUrl("https://example.org/ctrl")});
+		QVERIFY(!t->hasSelection());
+		// The second click of a double click does not open it again.
+		click(t.get(), at, Qt::ControlModifier);
+		QCOMPARE(catcher.urls.size(), 1);
+
+		// Ctrl+click beside a link is an ordinary click.
+		click(t.get(), textAt(t.get(), "now"), Qt::ControlModifier);
+		QCOMPARE(catcher.urls.size(), 1);
+	}
+
+	void linkClickSettingChangesHowLinksOpen() {
+		UrlCatcher catcher({"https"});
+		auto t = make("printf 'a https://example.org/one b https://example.org/two c\\n'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains(" c"), 3000);
+		const auto one = textAt(t.get(), "one");
+		const auto two = textAt(t.get(), "two");
+
+		t->setLinkClick("click");
+		click(t.get(), one);
+		QCOMPARE(catcher.urls, QList<QUrl> {QUrl("https://example.org/one")});
+		// Dragging from a link selects instead.
+		mouse(t.get(), QEvent::MouseButtonPress, two, Qt::LeftButton);
+		QMouseEvent move(QEvent::MouseMove, two + QPointF(t->cellWidth() * 3, 0), two + QPointF(t->cellWidth() * 3, 0), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(t.get(), &move);
+		mouse(t.get(), QEvent::MouseButtonRelease, two + QPointF(t->cellWidth() * 3, 0), Qt::LeftButton);
+		QVERIFY(t->hasSelection());
+		QCOMPARE(catcher.urls.size(), 1);
+
+		t->setLinkClick("off");
+		click(t.get(), two, Qt::ControlModifier);
+		QCOMPARE(catcher.urls.size(), 1);
+		QCOMPARE(t->linkAt(two.x(), two.y()), QString());
+	}
+
+	void opensOnlyAllowedSchemes() {
+		UrlCatcher catcher({"https", "ssh"});
+		auto t = make("printf '\\033]8;;ssh://example.org\\033\\\\remote\\033]8;;\\033\\\\ end\\n'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("end"), 3000);
+		const auto at = textAt(t.get(), "remote");
+		QCOMPARE(t->linkAt(at.x(), at.y()), QString("ssh://example.org"));
+		QVERIFY(!t->canOpenLink("ssh://example.org"));
+		click(t.get(), at, Qt::ControlModifier);
+		QVERIFY(catcher.urls.isEmpty());
+		QVERIFY(!t->openLink("ssh://example.org"));
+		QVERIFY(t->openLink("https://example.org/direct"));
+		QCOMPARE(catcher.urls, QList<QUrl> {QUrl("https://example.org/direct")});
+	}
+
+	void appsThatTakeTheMouseNeedShiftForLinks() {
+		UrlCatcher catcher({"https"});
+		auto t = make("printf '\\033[?1000h\\033[?1006h'; printf 'x https://example.org/app y'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains(" y"), 3000);
+		const auto at = textAt(t.get(), "example");
+		click(t.get(), at, Qt::ControlModifier);
+		QVERIFY(catcher.urls.isEmpty()); // went to the app
+		click(t.get(), at, Qt::ControlModifier | Qt::ShiftModifier);
+		QCOMPARE(catcher.urls, QList<QUrl> {QUrl("https://example.org/app")});
+	}
+
+	void hoverWithCtrlShowsTheLink() {
+		auto t = make("printf 'x \\033]8;;ssh://box\\033\\\\box\\033]8;;\\033\\\\ https://example.org/hover y\\n'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains(" y"), 3000);
+		const auto at = textAt(t.get(), "example");
+		QSignalSpy spy(t.get(), &TerminalItem::hoveredLinkChanged);
+
+		hover(t.get(), at);
+		QCOMPARE(t->hoveredLink(), QString());
+		hover(t.get(), at, Qt::ControlModifier);
+		QCOMPARE(t->hoveredLink(), QString("https://example.org/hover"));
+		QVERIFY(t->hoveredLinkOpenable());
+		const auto rect = t->hoveredLinkRect();
+		QCOMPARE(rect.width(), 25 * t->cellWidth());
+		QVERIFY(rect.contains(at));
+
+		// Letting go of Ctrl without moving the mouse.
+		QKeyEvent release(QEvent::KeyRelease, Qt::Key_Control, Qt::NoModifier);
+		QCoreApplication::sendEvent(t.get(), &release);
+		QCOMPARE(t->hoveredLink(), QString());
+		key(t.get(), Qt::Key_Control, Qt::ControlModifier);
+		QCOMPARE(t->hoveredLink(), QString("https://example.org/hover"));
+
+		const auto box = textAt(t.get(), "box");
+		hover(t.get(), box, Qt::ControlModifier);
+		QCOMPARE(t->hoveredLink(), QString("ssh://box"));
+		QVERIFY(!t->hoveredLinkOpenable());
+
+		QHoverEvent leave(QEvent::HoverLeave, QPointF(-1, -1), QPointF(-1, -1), box, Qt::ControlModifier);
+		QCoreApplication::sendEvent(t.get(), &leave);
+		QCOMPARE(t->hoveredLink(), QString());
+		QVERIFY(spy.count() >= 5);
+	}
+
+	void underlinesTheHoveredLink() {
+		auto t = make("printf 'https://example.org/underlined\\n'; sleep 5");
+		t->setBackground(QColor(0, 0, 0));
+		t->setForeground(QColor(255, 255, 255));
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("underlined"), 3000);
+		const int length = QString("https://example.org/underlined").size();
+
+		// Whether some pixel row below the baseline is lit all along the link.
+		auto underlined = [&] {
+			QImage img(t->size().toSize(), QImage::Format_ARGB32);
+			QPainter painter(&img);
+			t->paint(&painter);
+			painter.end();
+			for (int y = 0; y < int(t->cellHeight()); y++) {
+				bool lit = true;
+				for (int x = 1; x < int(length * t->cellWidth()) - 1 && lit; x++) lit = img.pixelColor(x, y).lightness() > 60;
+				if (lit) return true;
+			}
+			return false;
+		};
+		QVERIFY(!underlined());
+		hover(t.get(), cellCenter(t.get(), 3, 0), Qt::ControlModifier);
+		QCOMPARE(t->hoveredLink(), QString("https://example.org/underlined"));
+		QVERIFY(underlined());
 	}
 
 	void environmentIdentifiesTerminal() {

@@ -473,6 +473,8 @@ FloatingWindow {
                 }
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onContextMenuRequested: (x, y) => {
+                    terminalMenu.link = linkAt(x, y);
+                    terminalMenu.linkOpenable = terminalMenu.link !== "" && canOpenLink(terminalMenu.link);
                     const point = mapToItem(window.contentItem, x, y);
                     terminalMenu.openAt(point.x, point.y);
                 }
@@ -564,10 +566,40 @@ FloatingWindow {
 
         // Read when the menu opens; the selection does not notify.
         property bool selection: false
+        // The link the menu was opened on, empty if none.
+        property string link: ""
+        property bool linkOpenable: false
 
         parent: window.contentItem
         onAboutToShow: selection = window.currentPane?.hasSelection() ?? false
         onClosed: window.focusTerminal()
+
+        DMenuItem {
+            iconName: "open_in_new"
+            text: I18n.tr("Open Link", "terminal menu item, opens the link that was right-clicked")
+            visible: terminalMenu.link !== ""
+            enabled: terminalMenu.linkOpenable
+            onClicked: {
+                const link = terminalMenu.link;
+                terminalMenu.close();
+                window.currentPane?.openLink(link);
+            }
+        }
+
+        DMenuItem {
+            iconName: "link"
+            text: I18n.tr("Copy Link", "terminal menu item, copies the address of the link that was right-clicked")
+            visible: terminalMenu.link !== ""
+            onClicked: {
+                const link = terminalMenu.link;
+                terminalMenu.close();
+                Quickshell.clipboardText = link;
+            }
+        }
+
+        DMenuDivider {
+            visible: terminalMenu.link !== ""
+        }
 
         DMenuItem {
             iconName: "content_copy"

@@ -25,6 +25,7 @@ Singleton {
     readonly property string confirmClose: config.confirmClose
     readonly property string findBarPosition: config.findBarPosition
     readonly property string allAction: config.allAction
+    readonly property string linkClick: config.linkClick
     // action name -> list of key sequence strings (empty list = disabled)
     readonly property var keybinds: config.keybinds
 

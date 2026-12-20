@@ -2,6 +2,7 @@
 
 #include <QClipboard>
 #include <QColor>
+#include <QElapsedTimer>
 #include <QFont>
 #include <QQuickPaintedItem>
 #include <QTimer>
@@ -61,6 +62,14 @@ class TerminalItem: public QQuickPaintedItem {
 	// searchCurrentMark is the current match, -1 without one.
 	Q_PROPERTY(QList<qreal> searchMarks READ searchMarks NOTIFY searchChanged)
 	Q_PROPERTY(qreal searchCurrentMark READ searchCurrentMark NOTIFY searchChanged)
+	// How links open: "ctrl" (Ctrl+click), "click" or "off" (no links at all). While an app takes
+	// the mouse, Shift is needed as well.
+	Q_PROPERTY(QString linkClick READ linkClick WRITE setLinkClick NOTIFY linkClickChanged)
+	// The link under the pointer while the keys that open it are held, empty without one; where it
+	// is drawn, in item coordinates (rows it spans are covered whole); and whether it may be opened.
+	Q_PROPERTY(QString hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
+	Q_PROPERTY(QRectF hoveredLinkRect READ hoveredLinkRect NOTIFY hoveredLinkChanged)
+	Q_PROPERTY(bool hoveredLinkOpenable READ hoveredLinkOpenable NOTIFY hoveredLinkChanged)
 
 public:
 	explicit TerminalItem(QQuickItem* parent = nullptr);
@@ -116,6 +125,11 @@ public:
 	[[nodiscard]] bool searchInvalid() const { return this->mSearchInvalid; }
 	[[nodiscard]] QList<qreal> searchMarks() const { return this->mSearchMarks; }
 	[[nodiscard]] qreal searchCurrentMark() const { return this->mSearchCurrentMark; }
+	[[nodiscard]] QString linkClick() const { return this->mLinkClick; }
+	void setLinkClick(const QString& v);
+	[[nodiscard]] QString hoveredLink() const { return this->mHoverLink.uri; }
+	[[nodiscard]] QRectF hoveredLinkRect() const;
+	[[nodiscard]] bool hoveredLinkOpenable() const;
 	[[nodiscard]] QString command() const { return this->mCommand; }
 	void setCommand(const QString& v);
 	[[nodiscard]] QStringList arguments() const { return this->mArguments; }
@@ -155,6 +169,13 @@ public:
 	Q_INVOKABLE void endSearch();
 	// Makes the match nearest to a place along the scrollbar (0..1, see searchMarks) current.
 	Q_INVOKABLE void selectMatchAt(qreal position);
+	// The link at a place in the item (an OSC 8 hyperlink or a URL in the text), empty if there is
+	// none or links are off.
+	Q_INVOKABLE QString linkAt(qreal x, qreal y) const;
+	// Whether a link may be opened (http, https, ftp, mailto, files on this machine), and opening
+	// it with the desktop's default program. False if it may not be or did not open.
+	Q_INVOKABLE bool canOpenLink(const QString& link) const;
+	Q_INVOKABLE bool openLink(const QString& link) const;
 
 signals:
 	void fontChanged();
@@ -169,6 +190,8 @@ signals:
 	void gridChanged();
 	void scrollChanged();
 	void searchChanged();
+	void linkClickChanged();
+	void hoveredLinkChanged();
 	// The user scrolled with the wheel or the keyboard (not new output).
 	void scrolledByUser();
 	// Right click (Shift+right click while an app takes the mouse), in item coordinates.
@@ -187,7 +210,9 @@ protected:
 	void mouseMoveEvent(QMouseEvent* event) override;
 	void mouseReleaseEvent(QMouseEvent* event) override;
 	void mouseDoubleClickEvent(QMouseEvent* event) override;
+	void hoverEnterEvent(QHoverEvent* event) override;
 	void hoverMoveEvent(QHoverEvent* event) override;
+	void hoverLeaveEvent(QHoverEvent* event) override;
 	void wheelEvent(QWheelEvent* event) override;
 
 private:
@@ -251,6 +276,35 @@ private:
 		uint16_t x = 0;
 		uint16_t width = 1;
 	};
+	// Appends one screen row (counted from the oldest line the terminal holds) to a text and its
+	// cells, blanks included. Returns whether the row wraps into the next one; `contentEnd` is
+	// where the text ends without the blanks at the end of the row.
+	bool appendRowText(int y, QString& text, std::vector<TextCell>& cells, qsizetype* contentEnd) const;
+	[[nodiscard]] bool rowWraps(int y) const;
+
+	// A link in screen rows (counted from the oldest line the terminal holds); the end is inclusive.
+	struct Link {
+		int startY = 0;
+		int startX = 0;
+		int endY = 0;
+		int endX = 0;
+		QString uri;
+
+		[[nodiscard]] bool valid() const { return !this->uri.isEmpty(); }
+		bool operator==(const Link&) const = default;
+	};
+	[[nodiscard]] Link linkAtCell(int col, int viewportRow) const;
+	[[nodiscard]] Link linkAtPosition(const QPointF& p) const;
+	[[nodiscard]] Link hyperlinkAt(int x, int y) const;
+	[[nodiscard]] QString hyperlinkUri(int x, int y) const;
+	[[nodiscard]] Link urlAt(int x, int y) const;
+	// Whether `mods` are the keys that make links clickable now.
+	[[nodiscard]] bool linkKeysHeld(Qt::KeyboardModifiers mods) const;
+	// Finds the link under the pointer again (pointer moved, keys changed, output, scrolling).
+	void updateHoveredLink();
+	// Follows Ctrl and Shift from the keyboard, for links under a pointer that does not move.
+	void trackLinkKeys(QKeyEvent* event, bool pressed);
+
 	// Reads history and screen into mSearchText unless nothing changed since the last read.
 	void readSearchText();
 	// Finds the matches again. The current match stays if `keep` and it is still there; else
@@ -345,6 +399,15 @@ private:
 	bool mSelecting = false;
 	GhosttyTrackedGridRef mAnchor = nullptr; // where a drag selection started
 	int mWheelAccum = 0;
+
+	QString mLinkClick = QStringLiteral("ctrl");
+	QPointF mPointer;
+	bool mPointerInside = false;
+	Qt::KeyboardModifiers mPointerMods;
+	Link mHoverLink;
+	QString mPressedLink; // the link a left press started on, opened if the release is on it too
+	QString mLastOpenedLink; // the clicks of a double click open a link once
+	QElapsedTimer mLastOpened;
 	int mMouseButtonsDown = 0;
 	QSet<int> mKeysDown; // keys whose press went to the app, so their release can follow
 };

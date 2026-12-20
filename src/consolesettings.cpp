@@ -137,6 +137,9 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error)
 	if (QString v2; readString(o, "allAction", v2)) {
 		if (v2 == "selectAndCopy" || v2 == "copy" || v2 == "select") v.allAction = v2;
 	}
+	if (QString v2; readString(o, "linkClick", v2)) {
+		if (v2 == "ctrl" || v2 == "click" || v2 == "off") v.linkClick = v2;
+	}
 	if (QString v2; readString(o, "newTabDirectory", v2)) {
 		if (v2 == "active" || v2 == "home") v.newTabDirectory = v2;
 	}

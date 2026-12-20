@@ -124,6 +124,17 @@ private slots:
 		QCOMPARE(v.allAction, QString("selectAndCopy"));
 	}
 
+	void linkClickModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.linkClick, QString("ctrl"));
+		for (const auto* mode: {"click", "off", "ctrl"}) {
+			QVERIFY(ConsoleSettings::parse(QStringLiteral(R"({"linkClick": "%1"})").arg(mode).toUtf8(), v));
+			QCOMPARE(v.linkClick, QString(mode));
+		}
+		QVERIFY(ConsoleSettings::parse(R"({"linkClick": "alt"})", v));
+		QCOMPARE(v.linkClick, QString("ctrl"));
+	}
+
 	void keybindDefaults() {
 		const auto k = ConsoleSettings::defaultKeybinds();
 		QCOMPARE(k.at("newTab"), QStringList{"Ctrl+Shift+T"});
