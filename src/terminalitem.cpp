@@ -25,6 +25,7 @@ constexpr int BlinkMs = 530;
 constexpr int WheelLines = 3;
 constexpr int SearchRefreshMs = 150;
 constexpr int MaxMatches = 100000;
+constexpr int MarkResolution = 1024; // marks closer than this part of the bar are one
 
 QElapsedTimer gLastDoubleClick; // NOLINT: UI-thread only
 
@@ -1468,6 +1469,7 @@ void TerminalItem::runSearch(bool keep) {
 		this->mCurrentMatch = it == this->mMatches.begin() ? static_cast<int>(this->mMatches.size()) - 1
 		                                                   : static_cast<int>(it - this->mMatches.begin()) - 1;
 	}
+	this->updateSearchMarks();
 	emit this->searchChanged();
 	this->update();
 }
@@ -1489,6 +1491,7 @@ void TerminalItem::search(const QString& text, bool caseSensitive, bool wholeWor
 void TerminalItem::selectMatch(int index, bool scroll) {
 	this->mCurrentMatch = index;
 	if (scroll) this->scrollToMatch(this->mMatches[static_cast<size_t>(index)]);
+	this->updateSearchMarks();
 	emit this->searchChanged();
 	this->update();
 }
@@ -1519,6 +1522,7 @@ void TerminalItem::endSearch() {
 	this->mSearchText.clear();
 	this->mSearchCells = {};
 	this->mSearchTextGeneration = UINT64_MAX;
+	this->updateSearchMarks();
 	emit this->searchChanged();
 	this->update();
 }
@@ -1534,4 +1538,42 @@ void TerminalItem::scrollToMatch(const SearchMatch& match) {
 	if (start >= top && end < top + this->mRows) return;
 	this->setScrollOffset(this->historyRows() - (start - this->mRows / 2));
 	emit this->scrolledByUser();
+}
+
+std::pair<int, int> TerminalItem::markRange() const {
+	const auto lock = this->lockTerminal();
+	return {this->historyRows() - this->scrollbackCount(), this->scrollbackCount() + this->mRows};
+}
+
+void TerminalItem::updateSearchMarks() {
+	this->mSearchMarks.clear();
+	this->mSearchCurrentMark = -1;
+	int shift = 0;
+	if (this->mMatches.empty() || !this->searchShift(&shift)) return;
+	const auto [first, total] = this->markRange();
+	auto place = [&](const SearchMatch& m) { return static_cast<qreal>(m.startY + shift - first) / std::max(1, total); };
+
+	int lastBucket = -1;
+	for (const auto& m: this->mMatches) {
+		const qreal at = place(m);
+		if (at < 0 || at > 1) continue;
+		const int bucket = static_cast<int>(at * MarkResolution);
+		if (bucket == lastBucket) continue;
+		lastBucket = bucket;
+		this->mSearchMarks << at;
+	}
+	if (this->mCurrentMatch >= 0) this->mSearchCurrentMark = place(this->mMatches[static_cast<size_t>(this->mCurrentMatch)]);
+}
+
+void TerminalItem::selectMatchAt(qreal position) {
+	int shift = 0;
+	if (this->mMatches.empty() || !this->searchShift(&shift)) return;
+	const auto [first, total] = this->markRange();
+	const int row = first + static_cast<int>(std::lround(position * total)) - shift; // in the rows mMatches uses
+	// The matches are ordered: the nearest is the first one starting at or after the row, or the one before.
+	const auto it = std::lower_bound(this->mMatches.begin(), this->mMatches.end(), row,
+	    [](const SearchMatch& m, int r) { return m.startY < r; });
+	auto best = it == this->mMatches.end() ? it - 1 : it;
+	if (it != this->mMatches.begin() && it != this->mMatches.end() && row - (it - 1)->startY < it->startY - row) best = it - 1;
+	this->selectMatch(static_cast<int>(best - this->mMatches.begin()), true);
 }

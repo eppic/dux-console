@@ -54,6 +54,11 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(int searchMatchCount READ searchMatchCount NOTIFY searchChanged)
 	Q_PROPERTY(int searchCurrent READ searchCurrent NOTIFY searchChanged)
 	Q_PROPERTY(bool searchInvalid READ searchInvalid NOTIFY searchChanged)
+	// Where the matches are, for marks along the scrollbar: 0 is the oldest line of history, 1
+	// the bottom of the screen. Matches closer than the marks can show are listed once.
+	// searchCurrentMark is the current match, -1 without one.
+	Q_PROPERTY(QList<qreal> searchMarks READ searchMarks NOTIFY searchChanged)
+	Q_PROPERTY(qreal searchCurrentMark READ searchCurrentMark NOTIFY searchChanged)
 
 public:
 	explicit TerminalItem(QQuickItem* parent = nullptr);
@@ -107,6 +112,8 @@ public:
 	[[nodiscard]] int searchMatchCount() const { return static_cast<int>(this->mMatches.size()); }
 	[[nodiscard]] int searchCurrent() const;
 	[[nodiscard]] bool searchInvalid() const { return this->mSearchInvalid; }
+	[[nodiscard]] QList<qreal> searchMarks() const { return this->mSearchMarks; }
+	[[nodiscard]] qreal searchCurrentMark() const { return this->mSearchCurrentMark; }
 	[[nodiscard]] QString command() const { return this->mCommand; }
 	void setCommand(const QString& v);
 	[[nodiscard]] QString workingDirectory() const { return this->mWorkingDirectory; }
@@ -139,6 +146,8 @@ public:
 	Q_INVOKABLE void findNext();
 	Q_INVOKABLE void findPrevious();
 	Q_INVOKABLE void endSearch();
+	// Makes the match nearest to a place along the scrollbar (0..1, see searchMarks) current.
+	Q_INVOKABLE void selectMatchAt(qreal position);
 
 signals:
 	void fontChanged();
@@ -244,6 +253,10 @@ private:
 	[[nodiscard]] bool searchShift(int* out) const;
 	[[nodiscard]] int viewportBottomRow() const;
 	void terminalChanged();
+	// Fills searchMarks from mMatches; called before every searchChanged.
+	void updateSearchMarks();
+	// The screen row at the top of history the view can show, and the rows it covers in all.
+	[[nodiscard]] std::pair<int, int> markRange() const;
 
 	Pty mPty;
 	mutable std::recursive_mutex mTermLock;
@@ -301,6 +314,8 @@ private:
 	GhosttyTrackedGridRef mSearchAnchor = nullptr; // the bottom row when the text was read
 	int mSearchAnchorY = 0;
 	QTimer mSearchRefresh;
+	QList<qreal> mSearchMarks;
+	qreal mSearchCurrentMark = -1;
 
 	QString mCommand;
 	QString mWorkingDirectory;

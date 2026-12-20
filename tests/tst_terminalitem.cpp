@@ -547,6 +547,37 @@ private slots:
 		QCOMPARE(t->searchMatchCount(), 0); // nothing to find there
 	}
 
+	void searchMarksShowWhereMatchesAre() {
+		// 100 lines of history plus the screen; "hit" on line 0 and line 50.
+		auto t = make("echo hit; seq 1 49; echo hit; seq 1 200; sleep 5", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("200"), 3000);
+		t->search("hit", false, false, false);
+		const auto marks = t->searchMarks();
+		QCOMPARE(marks.size(), 2);
+		const qreal total = t->scrollbackCount() + t->rows();
+		QCOMPARE(marks[0], 0.0);
+		QVERIFY(qAbs(marks[1] - 50 / total) < 1e-9);
+		QCOMPARE(t->searchCurrentMark(), marks[1]); // the newest is current
+
+		t->selectMatchAt(0.01); // a click near the top mark
+		QCOMPARE(t->searchCurrentMark(), marks[0]);
+		QCOMPARE(t->searchCurrent(), 2);
+		QCOMPARE(t->scrollOffset(), t->scrollbackCount()); // scrolled to the top
+
+		t->endSearch();
+		QVERIFY(t->searchMarks().isEmpty());
+		QCOMPARE(t->searchCurrentMark(), -1.0);
+	}
+
+	void searchMarksMergeMatchesThatShareAPlace() {
+		auto t = make("for i in $(seq 1 3000); do echo hit; done; sleep 5", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollbackCount() > 2900, 5000);
+		t->search("hit", false, false, false);
+		QVERIFY(t->searchMatchCount() > 2900);
+		QVERIFY(t->searchMarks().size() < t->searchMatchCount()); // several lines per mark
+		QVERIFY(t->searchMarks().size() > 100);
+	}
+
 	void paintsMatchesAndTheCurrentOne() {
 		auto t = make("printf 'xx\\nxx\\n'; sleep 5");
 		t->setBackground(QColor(0, 0, 0));
