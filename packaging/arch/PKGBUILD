@@ -1,0 +1,53 @@
+# Builds the package from the checkout this file lives in, uncommitted changes included.
+#   cd packaging/arch && makepkg -si      # build, test and install (or update)
+#   sudo pacman -R starch-console-git     # uninstall
+# dux-qml-common is used as checked out: run `git submodule update --init` first.
+
+pkgname=starch-console-git
+pkgver=0.1.0.r42.ga3a61a4
+pkgrel=1
+pkgdesc="Minimal terminal emulator in the Dux look"
+arch=('x86_64' 'aarch64')
+license=('unknown' 'MIT')
+depends=('dux-qt-runtime' 'libghostty-vt' 'qt6-base' 'qt6-declarative' 'gcc-libs' 'glibc')
+makedepends=('cmake' 'ninja' 'git' 'pkgconf')
+checkdepends=('bash')
+provides=('starch-console')
+conflicts=('starch-console')
+
+_root="$(realpath "$startdir/../..")"
+
+pkgver() {
+    cd "$_root"
+    local base
+    base=$(sed -n 's/^project(starch-console .*VERSION \([0-9.]*\)).*/\1/p' CMakeLists.txt)
+    printf '%s.r%s.g%s' "$base" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+    cd "$_root"
+    if [[ ! -d dux-qml-common/DCommon/Widgets ]]; then
+        error "dux-qml-common is missing: run 'git submodule update --init' in $_root"
+        return 1
+    fi
+    if git submodule status dux-qml-common | grep -q '^+'; then
+        warning "dux-qml-common is not at the commit the repo pins (git submodule update to reset it)"
+    fi
+}
+
+build() {
+    cmake -S "$_root" -B build -G Ninja \
+        -DCMAKE_BUILD_TYPE=None \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DSTARCH_CONSOLE_SHELL_DIR=/usr/share/starch-console/quickshell
+    cmake --build build
+}
+
+check() {
+    QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+    install -Dm644 "$_root/dux-qml-common/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/dux-qml-common.LICENSE"
+}
