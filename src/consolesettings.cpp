@@ -1,5 +1,7 @@
 #include "consolesettings.hpp"
 
+#include <algorithm>
+
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -9,56 +11,99 @@
 #include <QJsonObject>
 #include <QKeySequence>
 #include <QStandardPaths>
+#include <optional>
 
 namespace {
 
-bool readString(const QJsonObject& o, const char* key, QString& out) {
-	const auto v = o.value(QLatin1String(key));
-	if (!v.isString()) return false;
-	out = v.toString().trimmed();
-	return true;
-}
+// Reads the values of a settings object. A value that cannot be used keeps its default and is
+// noted in `problems`; an empty one ("" or []) simply means the default.
+struct Reader {
+	const QByteArray& json;
+	const QJsonObject& object;
+	QStringList* problems;
+	QStringList known; // every key asked for, to find the unknown ones
 
-bool readInt(const QJsonObject& o, const char* key, int min, int max, int& out) {
-	const auto v = o.value(QLatin1String(key));
-	if (!v.isDouble()) return false;
-	const auto n = v.toDouble();
-	if (n < min || n > max) return false;
-	out = static_cast<int>(n);
-	return true;
-}
-
-// A string or an array of strings; every entry must be a valid key sequence.
-// An empty string or array disables the action.
-bool readKeys(const QJsonValue& v, QStringList& out) {
-	QStringList keys;
-	auto accept = [&](const QString& raw) {
-		// Qt names these keys PgUp/PgDown; accept the long spelling too.
-		auto text = raw.trimmed();
-		if (text.isEmpty()) return true;
-		text.replace(QStringLiteral("PageUp"), QStringLiteral("PgUp"), Qt::CaseInsensitive);
-		text.replace(QStringLiteral("PageDown"), QStringLiteral("PgDown"), Qt::CaseInsensitive);
-		const auto seq = QKeySequence::fromString(text);
-		if (seq.isEmpty()) return false;
-		for (int i = 0; i < seq.count(); i++) {
-			if (seq[i].key() == Qt::Key_unknown) return false;
-		}
-		keys << text;
-		return true;
-	};
-
-	if (v.isString()) {
-		if (!accept(v.toString())) return false;
-	} else if (v.isArray()) {
-		for (const auto& e: v.toArray()) {
-			if (!e.isString() || !accept(e.toString())) return false;
-		}
-	} else {
-		return false;
+	// "line N: key: why", with the line where the key is written in the file, if it is found.
+	void problem(const QString& key, const QString& why) const {
+		if (!this->problems) return;
+		qsizetype from = 0;
+		if (key.contains('.')) from = std::max<qsizetype>(0, this->json.indexOf('"' + key.section('.', 0, 0).toUtf8() + '"'));
+		const auto at = this->json.indexOf('"' + key.section('.', -1).toUtf8() + '"', from);
+		const auto line = at < 0 ? QString() : QStringLiteral("line %1: ").arg(this->json.left(at).count('\n') + 1);
+		*this->problems << line + key + ": " + why;
 	}
-	out = keys;
-	return true;
-}
+
+	// The value of `key` if it is set and not empty.
+	std::optional<QJsonValue> value(const char* key) {
+		this->known << QLatin1String(key);
+		const auto v = this->object.value(QLatin1String(key));
+		if (v.isUndefined() || (v.isString() && v.toString().trimmed().isEmpty())) return std::nullopt;
+		return v;
+	}
+
+	void text(const char* key, QString& out) {
+		const auto v = this->value(key);
+		if (!v) return;
+		if (v->isString()) out = v->toString().trimmed();
+		else this->problem(key, QStringLiteral("not a text"));
+	}
+
+	void choice(const char* key, const QStringList& choices, QString& out) {
+		QString text;
+		this->text(key, text);
+		if (text.isEmpty()) return;
+		if (choices.contains(text)) out = text;
+		else this->problem(key, QStringLiteral("unknown value \"%1\"").arg(text));
+	}
+
+	void flag(const char* key, bool& out) {
+		const auto v = this->value(key);
+		if (!v) return;
+		if (v->isBool()) out = v->toBool();
+		else this->problem(key, QStringLiteral("not true or false"));
+	}
+
+	template <typename T>
+	void number(const char* key, double min, double max, T& out) {
+		const auto v = this->value(key);
+		if (!v) return;
+		if (!v->isDouble()) {
+			this->problem(key, QStringLiteral("not a number"));
+		} else if (v->toDouble() < min || v->toDouble() > max) {
+			this->problem(key, QStringLiteral("%1 is outside %2 to %3").arg(v->toDouble()).arg(min).arg(max));
+		} else {
+			out = static_cast<T>(v->toDouble());
+		}
+	}
+
+	// A key sequence or a list of them; "none" turns the action off.
+	void keys(const QString& action, const QJsonValue& v, QStringList& out) const {
+		const auto key = QStringLiteral("keybinds.") + action;
+		if (v.isString() && v.toString().trimmed() == QLatin1String("none")) {
+			out.clear();
+			return;
+		}
+		QJsonArray entries;
+		if (v.isString()) entries.append(v);
+		else if (v.isArray()) entries = v.toArray();
+		else return this->problem(key, QStringLiteral("not a key or a list of keys"));
+
+		QStringList result;
+		for (const auto& e: entries) {
+			// Qt names these keys PgUp/PgDown; the long spelling works too.
+			auto text = e.toString().trimmed();
+			if (text.isEmpty()) continue;
+			text.replace(QStringLiteral("PageUp"), QStringLiteral("PgUp"), Qt::CaseInsensitive);
+			text.replace(QStringLiteral("PageDown"), QStringLiteral("PgDown"), Qt::CaseInsensitive);
+			const auto seq = QKeySequence::fromString(text);
+			bool valid = e.isString() && !seq.isEmpty();
+			for (int i = 0; valid && i < seq.count(); i++) valid = seq[i].key() != Qt::Key_unknown;
+			if (!valid) return this->problem(key, QStringLiteral("invalid key \"%1\"").arg(e.isString() ? e.toString() : QStringLiteral("?")));
+			result << text;
+		}
+		if (!result.isEmpty()) out = result; // empty: the default stays
+	}
+};
 
 } // namespace
 
@@ -94,8 +139,8 @@ QString ConsoleSettings::defaultPath() {
 	     + QStringLiteral("/starch-console/settings.json");
 }
 
-bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error) {
-		QJsonParseError err;
+bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error, QStringList* problems) {
+	QJsonParseError err;
 	const auto doc = QJsonDocument::fromJson(json, &err);
 	if (err.error != QJsonParseError::NoError || !doc.isObject()) {
 		if (error) {
@@ -105,62 +150,55 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error)
 				const auto before = json.left(err.offset);
 				const auto line = before.count('\n') + 1;
 				const auto col = err.offset - (before.lastIndexOf('\n') + 1) + 1;
-				*error = QStringLiteral("%1 (line %2, column %3)").arg(err.errorString()).arg(line).arg(col);
+				*error = QStringLiteral("line %1, column %2: %3").arg(line).arg(col).arg(err.errorString());
 			}
 		}
 		return false;
 	}
 	const auto o = doc.object();
+	Reader r {json, o, problems, {}};
 
 	Values v; // start from defaults: a removed key goes back to its default
-	readString(o, "fontFamily", v.fontFamily);
-	readString(o, "command", v.command);
-	readString(o, "workingDirectory", v.workingDirectory);
+	r.text("fontFamily", v.fontFamily);
+	r.text("command", v.command);
+	r.text("workingDirectory", v.workingDirectory);
+	r.number("fontSize", 1, 200, v.fontSize);
+	r.choice("cursorStyle", {"block", "bar", "underline"}, v.cursorStyle);
+	r.flag("cursorBlink", v.cursorBlink);
+	r.number("scrollbackLines", 0, 1000000, v.scrollbackLines);
+	r.number("paddingX", 0, 1000, v.paddingX);
+	r.number("paddingY", 0, 1000, v.paddingY);
+	r.choice("tabBar", {"always", "multiple"}, v.tabBar);
+	r.choice("newTabDirectory", {"active", "home"}, v.newTabDirectory);
+	r.choice("scrollbar", {"auto", "always", "never"}, v.scrollbar);
+	r.choice("confirmClose", {"never", "running", "always"}, v.confirmClose);
+	r.choice("findBarPosition", {"topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"}, v.findBarPosition);
+	r.choice("allAction", {"selectAndCopy", "copy", "select"}, v.allAction);
+	r.choice("linkClick", {"ctrl", "click", "off"}, v.linkClick);
+	r.choice("zoomScope", {"tab", "window", "all"}, v.zoomScope);
+	r.flag("zoomWheel", v.zoomWheel);
+	r.flag("zoomHint", v.zoomHint);
 
-	if (const auto n = o.value("fontSize"); n.isDouble() && n.toDouble() > 0) v.fontSize = n.toDouble();
-
-	if (QString style; readString(o, "cursorStyle", style)) {
-		if (style == "block" || style == "bar" || style == "underline") v.cursorStyle = style;
-	}
-	if (const auto b = o.value("cursorBlink"); b.isBool()) v.cursorBlink = b.toBool();
-
-	if (QString v2; readString(o, "tabBar", v2)) {
-		if (v2 == "always" || v2 == "multiple") v.tabBar = v2;
-	}
-	if (QString v2; readString(o, "scrollbar", v2)) {
-		if (v2 == "auto" || v2 == "always" || v2 == "never") v.scrollbar = v2;
-	}
-	if (QString v2; readString(o, "confirmClose", v2)) {
-		if (v2 == "never" || v2 == "running" || v2 == "always") v.confirmClose = v2;
-	}
-	if (QString v2; readString(o, "findBarPosition", v2)) {
-		static const QStringList positions = {"topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"};
-		if (positions.contains(v2)) v.findBarPosition = v2;
-	}
-	if (QString v2; readString(o, "allAction", v2)) {
-		if (v2 == "selectAndCopy" || v2 == "copy" || v2 == "select") v.allAction = v2;
-	}
-	if (QString v2; readString(o, "linkClick", v2)) {
-		if (v2 == "ctrl" || v2 == "click" || v2 == "off") v.linkClick = v2;
-	}
-	if (QString v2; readString(o, "zoomScope", v2)) {
-		if (v2 == "tab" || v2 == "window" || v2 == "all") v.zoomScope = v2;
-	}
-	if (const auto b = o.value("zoomWheel"); b.isBool()) v.zoomWheel = b.toBool();
-	if (const auto b = o.value("zoomHint"); b.isBool()) v.zoomHint = b.toBool();
-	if (QString v2; readString(o, "newTabDirectory", v2)) {
-		if (v2 == "active" || v2 == "home") v.newTabDirectory = v2;
-	}
-	if (const auto kb = o.value("keybinds"); kb.isObject()) {
-		const auto obj = kb.toObject();
-		for (auto it = v.keybinds.begin(); it != v.keybinds.end(); ++it) {
-			if (obj.contains(it->first)) readKeys(obj.value(it->first), it->second);
+	if (const auto kb = r.value("keybinds"); kb && !kb->isObject()) {
+		r.problem("keybinds", QStringLiteral("not an object"));
+	} else if (kb) {
+		const auto actions = kb->toObject();
+		for (auto it = actions.begin(); it != actions.end(); ++it) {
+			const auto found = v.keybinds.find(it.key());
+			if (found == v.keybinds.end()) r.problem("keybinds." + it.key(), QStringLiteral("unknown action"));
+			else r.keys(it.key(), it.value(), found->second);
 		}
 	}
 
-	readInt(o, "scrollbackLines", 0, 1000000, v.scrollbackLines);
-	readInt(o, "paddingX", 0, 1000, v.paddingX);
-	readInt(o, "paddingY", 0, 1000, v.paddingY);
+	for (const auto& key: o.keys()) {
+		if (!r.known.contains(key)) r.problem(key, QStringLiteral("unknown setting"));
+	}
+	// In the order of the file.
+	if (problems) {
+		std::stable_sort(problems->begin(), problems->end(), [](const QString& a, const QString& b) {
+			return a.mid(5).section(':', 0, 0).toInt() < b.mid(5).section(':', 0, 0).toInt();
+		});
+	}
 
 	out = v;
 	return true;
@@ -182,23 +220,24 @@ void ConsoleSettings::load(const QString& path) {
 
 void ConsoleSettings::reload() {
 	Values next; // defaults when the file does not exist
+	QStringList problems;
 
 	QFile file(this->mPath);
 	if (file.open(QIODevice::ReadOnly)) {
 		const auto data = file.readAll();
-		if (data.trimmed().isEmpty()) {
-			// empty file: all defaults
-		} else if (QString error; !parse(data, next, &error)) {
+		if (QString error; !data.trimmed().isEmpty() && !parse(data, next, &error, &problems)) {
 			// A half-saved file must not reset the running app: keep what we have.
-			if (!this->mWarnedInvalid) qWarning().noquote() << "ignoring invalid settings file" << this->mPath << "-" << error;
-			this->mWarnedInvalid = true;
-			this->rewatch();
-			return;
+			next = this->mValues;
+			problems = {error + QStringLiteral(" (the last valid settings stay)")};
 		}
 	}
-	this->mWarnedInvalid = false;
-
 	this->rewatch();
+
+	for (const auto& problem: problems) qWarning().noquote() << "settings" << this->mPath << "-" << problem;
+	if (problems != this->mProblems || !problems.isEmpty()) {
+		this->mProblems = problems;
+		emit this->problemsChanged();
+	}
 	if (next == this->mValues) return;
 	this->mValues = next;
 	emit this->changed();

@@ -147,7 +147,7 @@ private slots:
 		QCOMPARE(k.at("zoomOut"), QStringList {"Ctrl+-"});
 		QCOMPARE(k.at("zoomReset"), QStringList {"Ctrl+0"});
 		ConsoleSettings::Values v;
-		QVERIFY(ConsoleSettings::parse(R"({"keybinds": {"zoomIn": "Ctrl++", "zoomOut": ""}})", v));
+		QVERIFY(ConsoleSettings::parse(R"({"keybinds": {"zoomIn": "Ctrl++", "zoomOut": "none"}})", v));
 		QCOMPARE(v.keybinds.at("zoomIn"), QStringList {"Ctrl++"});
 		QCOMPARE(v.keybinds.at("zoomOut"), QStringList {});
 	}
@@ -205,16 +205,83 @@ private slots:
 			"closeTab": ["Ctrl+W", "Ctrl+Q"],
 			"nextTab": [],
 			"previousTab": "",
+			"copy": "none",
 			"paste": "NotAKey+++",
 			"bogusAction": "Ctrl+B"
 		}})", v));
 		QCOMPARE(v.keybinds.at("newTab"), QStringList{"Ctrl+T"});
 		QCOMPARE(v.keybinds.at("closeTab"), (QStringList{"Ctrl+W", "Ctrl+Q"}));
-		QVERIFY(v.keybinds.at("nextTab").isEmpty());       // disabled
-		QVERIFY(v.keybinds.at("previousTab").isEmpty());   // disabled
+		QCOMPARE(v.keybinds.at("nextTab"), (QStringList{"Ctrl+Tab", "Ctrl+Shift+PgDown"})); // empty: default
+		QCOMPARE(v.keybinds.at("previousTab"), (QStringList{"Ctrl+Shift+Tab", "Ctrl+Shift+PgUp"}));
+		QVERIFY(v.keybinds.at("copy").isEmpty()); // "none": off
 		QCOMPARE(v.keybinds.at("paste"), QStringList{"Ctrl+Shift+V"}); // invalid -> default stays
 		QVERIFY(v.keybinds.find("bogusAction") == v.keybinds.end());
 		QCOMPARE(v.keybinds.at("gotoTab3"), QStringList{"Alt+3"}); // untouched
+	}
+
+	// What the bar in the window shows: where, and why.
+	void listsProblems() {
+		ConsoleSettings::Values v;
+		QStringList problems;
+		const QByteArray json = R"({
+  "fontSize": "big",
+  "zoomScope": "app",
+  "cursorBlink": 1,
+  "paddingX": 5000,
+  "zoomscope": "window",
+  "allAction": "copy",
+  "keybinds": {
+    "copy": "Strg+X+",
+    "zoomin": "Ctrl+I"
+  }
+})";
+		QVERIFY(ConsoleSettings::parse(json, v, nullptr, &problems));
+		QCOMPARE(problems, (QStringList {
+		    "line 2: fontSize: not a number",
+		    "line 3: zoomScope: unknown value \"app\"",
+		    "line 4: cursorBlink: not true or false",
+		    "line 5: paddingX: 5000 is outside 0 to 1000",
+		    "line 6: zoomscope: unknown setting",
+		    "line 9: keybinds.copy: invalid key \"Strg+X+\"",
+		    "line 10: keybinds.zoomin: unknown action",
+		}));
+		QCOMPARE(v.fontSize, 12.0);
+		QCOMPARE(v.zoomScope, QString("tab"));
+		QCOMPARE(v.keybinds.at("copy"), QStringList {"Ctrl+Shift+C"});
+	}
+
+	void emptyMeansDefault() {
+		ConsoleSettings::Values v;
+		QStringList problems;
+		QVERIFY(ConsoleSettings::parse(R"({"zoomScope": "", "cursorStyle": " ", "fontFamily": "", "keybinds": {"find": "", "copy": []}})", v, nullptr, &problems));
+		QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+		QCOMPARE(v.zoomScope, QString("tab"));
+		QCOMPARE(v.keybinds.at("find"), QStringList {"Ctrl+Shift+F"});
+		QCOMPARE(v.keybinds.at("copy"), QStringList {"Ctrl+Shift+C"});
+	}
+
+	void brokenFileKeepsTheLastSettingsAndSaysWhere() {
+		QTemporaryDir dir;
+		const auto path = dir.filePath("settings.json");
+		auto write = [&](const QByteArray& data) {
+			QFile f(path);
+			QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+			f.write(data);
+		};
+		write(R"({"fontSize": 15})");
+		ConsoleSettings s;
+		s.load(path);
+		QCOMPARE(s.fontSize(), 15.0);
+		QVERIFY(s.problems().isEmpty());
+
+		write("{\n  \"fontSize\": 16\n  \"tabBar\": \"always\"\n}");
+		QTRY_VERIFY_WITH_TIMEOUT(!s.problems().isEmpty(), 3000);
+		QCOMPARE(s.fontSize(), 15.0);
+		QVERIFY2(s.problems().first().startsWith("line 3, column "), qPrintable(s.problems().first()));
+
+		write(R"({"fontSize": 16})");
+		QTRY_VERIFY_WITH_TIMEOUT(s.problems().isEmpty(), 3000);
+		QCOMPARE(s.fontSize(), 16.0);
 	}
 
 	void keybindsReachQml() {

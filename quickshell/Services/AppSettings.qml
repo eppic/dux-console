@@ -30,10 +30,17 @@ Singleton {
     readonly property string zoomScope: config.zoomScope
     readonly property bool zoomWheel: config.zoomWheel
     readonly property bool zoomHint: config.zoomHint
-    // action name -> list of key sequence strings (empty list = disabled)
+    // action name -> list of key sequence strings (empty list = turned off with "none")
     readonly property var keybinds: config.keybinds
+    // What is wrong in the file, "line N: key: why"; empty when it is fine.
+    readonly property var problems: config.problems
+
+    // Fires on every reload that finds problems, also the same ones again.
+    signal problemsReported
 
     ConsoleSettings {
         id: config
+
+        onProblemsChanged: if (problems.length > 0) root.problemsReported()
     }
 }

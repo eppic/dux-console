@@ -471,12 +471,20 @@ FloatingWindow {
         onCloseRequested: window.closeWindow()
     }
 
+    ConfigBar {
+        id: configBar
+
+        anchors.top: window.showTabs ? tabBand.bottom : plainHeader.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+    }
+
     // ---- terminals --------------------------------------------------------
 
     Item {
         id: terminals
 
-        anchors.top: window.showTabs ? tabBand.bottom : plainHeader.bottom
+        anchors.top: configBar.bottom
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

@@ -35,6 +35,9 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(bool zoomWheel READ zoomWheel NOTIFY changed)
 	Q_PROPERTY(bool zoomHint READ zoomHint NOTIFY changed)
 	Q_PROPERTY(QVariantMap keybinds READ keybinds NOTIFY changed)
+	// What is wrong with the file, one line each; empty when nothing is. Re-sent on every reload
+	// that finds problems, also the same ones.
+	Q_PROPERTY(QStringList problems READ problems NOTIFY problemsChanged)
 
 public:
 	struct Values {
@@ -58,7 +61,7 @@ public:
 		QString zoomScope = QStringLiteral("tab"); // tab | window | all: what zooming changes; it starts at fontSize
 		bool zoomWheel = true; // Ctrl+wheel zooms
 		bool zoomHint = true;  // the zoom level shows for a moment after it changed
-		// action -> key sequences; an empty list disables the action
+		// action -> key sequences; empty when "none" turned the action off
 		std::map<QString, QStringList> keybinds = defaultKeybinds();
 
 		bool operator==(const Values&) const = default;
@@ -70,8 +73,9 @@ public:
 
 	[[nodiscard]] static QString defaultPath();
 	// Parses a settings document. Returns false (and leaves `out` untouched) on invalid JSON,
-	// with `error` describing where.
-	[[nodiscard]] static bool parse(const QByteArray& json, Values& out, QString* error = nullptr);
+	// with `error` describing where. Values that cannot be used keep their default and are listed
+	// in `problems`.
+	[[nodiscard]] static bool parse(const QByteArray& json, Values& out, QString* error = nullptr, QStringList* problems = nullptr);
 
 	void load(const QString& path);
 
@@ -96,9 +100,11 @@ public:
 	[[nodiscard]] bool zoomHint() const { return this->mValues.zoomHint; }
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
 	[[nodiscard]] QVariantMap keybinds() const;
+	[[nodiscard]] QStringList problems() const { return this->mProblems; }
 
 signals:
 	void changed();
+	void problemsChanged();
 
 private:
 	void reload();
@@ -108,5 +114,5 @@ private:
 	Values mValues;
 	QFileSystemWatcher mWatcher;
 	QTimer mDebounce;
-	bool mWarnedInvalid = false;
+	QStringList mProblems;
 };
