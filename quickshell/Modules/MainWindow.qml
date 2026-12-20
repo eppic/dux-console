@@ -39,12 +39,12 @@ FloatingWindow {
         currentTitle = tabTitle(currentIndex);
     }
 
-    // A name given by hand wins over the shell's title.
+    // A name given by hand wins over the shell's title, which wins over the shell's folder.
     function tabTitle(index) {
         const tab = tabs.get(index);
         if (!tab)
             return "";
-        return tab.customTitle !== "" ? tab.customTitle : tab.title;
+        return tab.customTitle || tab.title || tab.directory;
     }
 
     // First configured key of an action, shown at the right of a menu row.
@@ -89,6 +89,7 @@ FloatingWindow {
             "title": "",
             "customTitle": title ?? "",
             "waited": false,
+            "directory": "",
             "cwd": cwd,
             "argsJson": command?.length > 0 ? JSON.stringify(command) : ""
         });
@@ -481,8 +482,8 @@ FloatingWindow {
             model: tabs
             currentIndex: window.currentIndex
             tabInfo: (index, model) => ({
-                        // Stay blank until the shell sets a title, so "Terminal" does not flash up on every new tab.
-                        "title": model.customTitle !== "" ? model.customTitle : model.title !== "" ? model.title : (model.waited ? I18n.tr("Terminal", "tab title before the shell sets one") : ""),
+                        // Blank until the shell sets a title or its folder is known, so "Terminal" does not flash up on every new tab.
+                        "title": model.customTitle || model.title || model.directory || (model.waited ? I18n.tr("Terminal", "tab title before the shell sets one") : ""),
                         "icon": "terminal"
                     })
             onActivated: index => window.selectTab(index)
@@ -573,6 +574,12 @@ FloatingWindow {
                     const i = window.indexOfTab(tabId);
                     if (i >= 0)
                         tabs.setProperty(i, "title", title);
+                    window.refreshTitle();
+                }
+                onDirectoryNameChanged: {
+                    const i = window.indexOfTab(tabId);
+                    if (i >= 0)
+                        tabs.setProperty(i, "directory", directoryName);
                     window.refreshTitle();
                 }
                 onExited: window.removeTab(window.indexOfTab(tabId))

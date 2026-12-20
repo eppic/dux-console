@@ -34,6 +34,7 @@ constexpr int MarkResolution = 1024; // marks closer than this part of the bar a
 constexpr int MaxLinkRows = 20;       // how far up and down a link is followed across wrapped rows
 
 constexpr int StartFallbackMs = 1000;
+constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
 // Set on a window once it was shown: terminals added to it later start right away.
 constexpr const char* WindowShownProperty = "starchConsoleShown";
 constexpr int AutoscrollMs = 50;      // one row per tick near the edge, faster further out
@@ -201,6 +202,9 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->mStartFallback.setSingleShot(true);
 	this->mStartFallback.setInterval(StartFallbackMs);
 	QObject::connect(&this->mStartFallback, &QTimer::timeout, this, [this] { this->ensureStarted(true); });
+	this->mDirectoryCheck.setSingleShot(true);
+	this->mDirectoryCheck.setInterval(DirectoryCheckMs);
+	QObject::connect(&this->mDirectoryCheck, &QTimer::timeout, this, &TerminalItem::checkDirectory);
 	this->mAutoscroll.setInterval(AutoscrollMs);
 	QObject::connect(&this->mAutoscroll, &QTimer::timeout, this, &TerminalItem::autoscrollTick);
 
@@ -595,6 +599,7 @@ void TerminalItem::onOutputParsed() {
 	this->refreshScrollState();
 	this->terminalChanged();
 	if (this->mPointerInside) this->updateHoveredLink();
+	if (!this->mDirectoryCheck.isActive()) this->mDirectoryCheck.start();
 	this->update();
 }
 
@@ -777,6 +782,17 @@ QString TerminalItem::formatSelection(const GhosttySelection& selection) const {
 QString TerminalItem::currentDirectory() const {
 	if (!this->mPty.running()) return {};
 	return QFileInfo(QStringLiteral("/proc/%1/cwd").arg(this->mPty.pid())).symLinkTarget();
+}
+
+void TerminalItem::checkDirectory() {
+	const auto dir = this->currentDirectory();
+	QString name;
+	if (dir == QDir::homePath()) name = QStringLiteral("~");
+	else if (dir == QLatin1String("/")) name = dir;
+	else name = QFileInfo(dir).fileName();
+	if (name.isEmpty() || name == this->mDirectoryName) return; // an ended shell keeps its last one
+	this->mDirectoryName = name;
+	emit this->directoryNameChanged();
 }
 
 // ---- selection ----------------------------------------------------------------

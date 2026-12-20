@@ -44,6 +44,9 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QStringList arguments READ arguments WRITE setArguments NOTIFY commandChanged)
 	Q_PROPERTY(QString workingDirectory READ workingDirectory WRITE setWorkingDirectory NOTIFY commandChanged)
 	Q_PROPERTY(QString title READ title NOTIFY titleChanged)
+	// The last folder of the shell's working directory ("~" at home), a tab title for shells that
+	// set none. Looked at shortly after output, so a cd shows with the next prompt.
+	Q_PROPERTY(QString directoryName READ directoryName NOTIFY directoryNameChanged)
 	Q_PROPERTY(bool running READ running NOTIFY runningChanged)
 	Q_PROPERTY(int columns READ columns NOTIFY gridChanged)
 	Q_PROPERTY(int rows READ rows NOTIFY gridChanged)
@@ -153,6 +156,7 @@ public:
 	Q_INVOKABLE QString selectedText() const;
 	// Working directory of the shell, empty if it is not running.
 	Q_INVOKABLE QString currentDirectory() const;
+	[[nodiscard]] QString directoryName() const { return this->mDirectoryName; }
 	// What closing this terminal would stop: the commands running in its foreground, led by
 	// the program itself when that is not a shell (a `command` such as btop). Empty at a prompt.
 	Q_INVOKABLE QStringList runningCommands() const;
@@ -193,6 +197,7 @@ signals:
 	void colorsChanged();
 	void commandChanged();
 	void titleChanged();
+	void directoryNameChanged();
 	void runningChanged();
 	void gridChanged();
 	void scrollChanged();
@@ -424,6 +429,9 @@ private:
 	int mRows = 24;
 	bool mStarted = false;
 	QTimer mStartFallback; // starts the program anyway if the window is never shown
+	QTimer mDirectoryCheck; // reads the working directory again after output
+	QString mDirectoryName;
+	void checkDirectory();
 	QPointer<QQuickWindow> mWatchedWindow;
 	bool mComplete = false;
 

@@ -331,6 +331,16 @@ private slots:
 		QTRY_COMPARE_WITH_TIMEOUT(t->currentDirectory(), QString("/usr"), 3000);
 	}
 
+	// The tab title for shells that set none: the last folder, "~" at home, updated after output.
+	void namesTheFolderAfterOutput() {
+		auto t = make("cd /usr/share && echo one && sleep 1 && cd && echo two && sleep 1 && cd / && echo three && sleep 5");
+		QSignalSpy spy(t.get(), &TerminalItem::directoryNameChanged);
+		QTRY_COMPARE_WITH_TIMEOUT(t->directoryName(), QString("share"), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->directoryName(), QString("~"), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->directoryName(), QString("/"), 3000);
+		QCOMPARE(spy.count(), 3);
+	}
+
 	void noDirectoryAfterExit() {
 		auto t = make("exit 0");
 		QSignalSpy spy(t.get(), &TerminalItem::exited);
