@@ -26,6 +26,10 @@ FloatingWindow {
     property string currentTitle: ""
     // Tabs the open close question is about.
     property var closePendingIds: []
+    // Tab ids, the most recently used first, for settings.json "tabSwitch": "recent".
+    property var recentTabs: []
+    // While Ctrl stays down after Ctrl+Tab: the tabs stepped through and where in them.
+    property var tabCycle: null
 
     function refreshPane() {
         currentPane = panes.itemAt(currentIndex);
@@ -78,7 +82,9 @@ FloatingWindow {
     // command: program and arguments to run instead of the shell. Returns the new tab's id.
     function addTab(cwd, command, title) {
         const id = nextTabId++;
-        tabs.append({
+        // settings.json "newTabPosition": next to the active tab (the default) or at the end.
+        const at = AppSettings.newTabPosition === "next" && tabs.count > 0 ? currentIndex + 1 : tabs.count;
+        tabs.insert(at, {
             "tabId": id,
             "title": "",
             "customTitle": title ?? "",
@@ -86,7 +92,7 @@ FloatingWindow {
             "cwd": cwd,
             "argsJson": command?.length > 0 ? JSON.stringify(command) : ""
         });
-        selectTab(tabs.count - 1);
+        selectTab(at);
         return id;
     }
 
@@ -230,13 +236,61 @@ FloatingWindow {
         return -1;
     }
 
-    function selectTab(index) {
+    // `cycling`: a step of Ctrl+Tab through recent tabs, which counts as used once Ctrl is up.
+    function selectTab(index, cycling) {
         if (tabs.count === 0)
             return;
         currentIndex = Math.max(0, Math.min(tabs.count - 1, index));
+        if (!cycling) {
+            tabCycle = null;
+            noteRecent();
+        }
         refreshPane();
         refreshTitle();
         focusTerminal();
+    }
+
+    function noteRecent() {
+        const id = tabs.get(currentIndex)?.tabId;
+        if (id !== undefined)
+            recentTabs = [id].concat(recentTabs.filter(other => other !== id && indexOfTab(other) >= 0));
+    }
+
+    // Like Alt+Tab: Ctrl+Tab goes to the tab used before, Tab again with Ctrl still down
+    // further back, Shift+Tab the other way. The tab in front when Ctrl comes up is the new last used.
+    function stepRecent(delta) {
+        if (!tabCycle) {
+            const order = recentTabs.filter(id => indexOfTab(id) >= 0);
+            for (const id of allTabIds()) {
+                if (!order.includes(id))
+                    order.push(id);
+            }
+            tabCycle = {
+                "order": order,
+                "pos": 0
+            };
+        }
+        const n = tabCycle.order.length;
+        tabCycle.pos = (tabCycle.pos + delta + n) % n;
+        const index = indexOfTab(tabCycle.order[tabCycle.pos]);
+        if (index >= 0)
+            selectTab(index, true);
+    }
+
+    function endTabCycle() {
+        if (!tabCycle)
+            return;
+        tabCycle = null;
+        noteRecent();
+    }
+
+    // The keys of a tab-switching action that step through recent tabs (`recent`) or in order:
+    // with "tabSwitch": "recent" only the ones with Tab go by recent use.
+    function tabKeys(action, recent) {
+        const keys = AppSettings.keybinds[action] ?? [];
+        if (AppSettings.tabSwitch !== "recent")
+            return recent ? [] : keys;
+        return keys.filter(key => /tab$/i.test(key) === recent);
     }
 
     function stepTab(delta) {
@@ -522,6 +576,7 @@ FloatingWindow {
                     window.refreshTitle();
                 }
                 onExited: window.removeTab(window.indexOfTab(tabId))
+                onControlReleased: window.endTabCycle()
                 sharedZoom: window.zoom
                 onZoomRequested: steps => window.zoomStep(steps)
                 onContextMenuRequested: (x, y) => {
@@ -748,13 +803,28 @@ FloatingWindow {
     }
 
     Shortcut {
-        sequences: AppSettings.keybinds.nextTab ?? []
+        sequences: window.tabKeys("nextTab", false)
         onActivated: window.stepTab(1)
     }
 
     Shortcut {
-        sequences: AppSettings.keybinds.previousTab ?? []
+        sequences: window.tabKeys("previousTab", false)
         onActivated: window.stepTab(-1)
+    }
+
+    Shortcut {
+        sequences: window.tabKeys("nextTab", true)
+        onActivated: window.stepRecent(1)
+    }
+
+    Shortcut {
+        sequences: window.tabKeys("previousTab", true)
+        onActivated: window.stepRecent(-1)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.fullscreen ?? []
+        onActivated: window.fullscreen = !window.fullscreen
     }
 
     Shortcut {

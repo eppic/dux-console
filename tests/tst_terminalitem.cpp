@@ -239,16 +239,20 @@ private slots:
 		QVERIFY(text.endsWith("59\n60")); // no blank rows after the last output
 	}
 
-	void copyAllFillsBothClipboardsWithoutMarking() {
+	// Copy All and Select All leave the primary selection alone.
+	void copyAllFillsOnlyTheClipboardWithoutMarking() {
 		auto t = make("seq 1 60; sleep 3", 640, 100);
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("60"), 3000);
+		const bool primary = QGuiApplication::clipboard()->supportsSelection();
+		if (primary) QGuiApplication::clipboard()->setText("before", QClipboard::Selection);
 		t->copyAll();
 		QVERIFY(!t->hasSelection());
 		const auto text = QGuiApplication::clipboard()->text();
 		QVERIFY(text.startsWith("1\n2\n3\n"));
 		QVERIFY(text.endsWith("59\n60"));
-		if (QGuiApplication::clipboard()->supportsSelection())
-			QCOMPARE(QGuiApplication::clipboard()->text(QClipboard::Selection), text);
+		t->selectAll();
+		QVERIFY(t->hasSelection());
+		if (primary) QCOMPARE(QGuiApplication::clipboard()->text(QClipboard::Selection), QString("before"));
 	}
 
 	void rightClickAsksForMenu() {
@@ -915,7 +919,8 @@ private slots:
 
 		hover(t.get(), at);
 		QCOMPARE(t->hoveredLink(), QString());
-		hover(t.get(), at, Qt::ControlModifier);
+		const auto here = at + QPointF(1, 0); // moved with Ctrl down
+		hover(t.get(), here, Qt::ControlModifier);
 		QCOMPARE(t->hoveredLink(), QString("https://example.org/hover"));
 		QVERIFY(t->hoveredLinkOpenable());
 		const auto rect = t->hoveredLinkRect();
@@ -927,6 +932,18 @@ private slots:
 		QCoreApplication::sendEvent(t.get(), &release);
 		QCOMPARE(t->hoveredLink(), QString());
 		key(t.get(), Qt::Key_Control, Qt::ControlModifier);
+		QCOMPARE(t->hoveredLink(), QString("https://example.org/hover"));
+
+		// Qt Quick repeats a hover after each frame with the keys as before the last key on
+		// Wayland (Ctrl down: none; Ctrl up: Ctrl). Without a move the keys from the keyboard count.
+		hover(t.get(), here, Qt::NoModifier);
+		QCOMPARE(t->hoveredLink(), QString("https://example.org/hover"));
+		QKeyEvent up(QEvent::KeyRelease, Qt::Key_Control, Qt::ControlModifier);
+		QCoreApplication::sendEvent(t.get(), &up);
+		QCOMPARE(t->hoveredLink(), QString());
+		hover(t.get(), here, Qt::ControlModifier);
+		QCOMPARE(t->hoveredLink(), QString());
+		hover(t.get(), at, Qt::ControlModifier); // a real move brings the keys along
 		QCOMPARE(t->hoveredLink(), QString("https://example.org/hover"));
 
 		const auto box = textAt(t.get(), "box");
@@ -964,6 +981,71 @@ private slots:
 		hover(t.get(), cellCenter(t.get(), 3, 0), Qt::ControlModifier);
 		QCOMPARE(t->hoveredLink(), QString("https://example.org/underlined"));
 		QVERIFY(underlined());
+	}
+
+	// Held link keys underline every link on screen, written out or set by a program (OSC 8).
+	void underlinesAllLinksWhileTheKeysAreHeld() {
+		auto t = make("printf 'plain text here\\nhttps://example.org/first\\n\\033]8;;https://example.org/osc\\033\\\\second\\033]8;;\\033\\\\\\n'; sleep 5");
+		t->setBackground(QColor(0, 0, 0));
+		t->setForeground(QColor(255, 255, 255));
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("second"), 3000);
+
+		// Whether some pixel row in text row `row` is lit along `length` cells.
+		auto underlined = [&](int row, int length) {
+			QImage img(t->size().toSize(), QImage::Format_ARGB32);
+			QPainter painter(&img);
+			t->paint(&painter);
+			painter.end();
+			for (int y = int(row * t->cellHeight()); y < int((row + 1) * t->cellHeight()); y++) {
+				bool lit = true;
+				for (int x = 1; x < int(length * t->cellWidth()) - 1 && lit; x++) lit = img.pixelColor(x, y).lightness() > 60;
+				if (lit) return true;
+			}
+			return false;
+		};
+		const int first = QString("https://example.org/first").size();
+		const auto plain = cellCenter(t.get(), 1, 0); // over no link
+		QVERIFY(!underlined(1, first));
+		QVERIFY(!underlined(2, 6));
+
+		hover(t.get(), plain, Qt::ControlModifier);
+		QCOMPARE(t->hoveredLink(), QString());
+		QVERIFY(underlined(1, first));
+		QVERIFY(underlined(2, 6));
+
+		hover(t.get(), plain + QPointF(1, 0), Qt::NoModifier);
+		QVERIFY(!underlined(1, first));
+
+		// Ctrl alone, the mouse still; key events carry the keys from before them (Wayland).
+		// Where the pointer is does not matter: after going fullscreen nobody knows until it moves.
+		QHoverEvent leave(QEvent::HoverLeave, QPointF(-1, -1), QPointF(-1, -1), plain, Qt::NoModifier);
+		QCoreApplication::sendEvent(t.get(), &leave);
+		QKeyEvent down(QEvent::KeyPress, Qt::Key_Control, Qt::NoModifier);
+		QCoreApplication::sendEvent(t.get(), &down);
+		QVERIFY(underlined(1, first));
+		QKeyEvent up(QEvent::KeyRelease, Qt::Key_Control, Qt::ControlModifier);
+		QCoreApplication::sendEvent(t.get(), &up);
+		QVERIFY(!underlined(1, first));
+
+		t->setProperty("linkUnderlineAll", false);
+		hover(t.get(), plain, Qt::ControlModifier);
+		QVERIFY(!underlined(1, first));
+		QVERIFY(!underlined(2, 6));
+	}
+
+	// Also when the keyboard is somewhere else in the window, e.g. on its way to another tab.
+	void tellsWhenCtrlComesUpInItsWindow() {
+		auto t = make("sleep 2");
+		QQuickWindow window;
+		t->setParentItem(window.contentItem());
+		QSignalSpy spy(t.get(), &TerminalItem::controlReleased);
+		QKeyEvent other(QEvent::KeyRelease, Qt::Key_Shift, Qt::ControlModifier);
+		QCoreApplication::sendEvent(&window, &other);
+		QCOMPARE(spy.count(), 0);
+		QKeyEvent release(QEvent::KeyRelease, Qt::Key_Control, Qt::NoModifier);
+		QCoreApplication::sendEvent(&window, &release);
+		QCOMPARE(spy.count(), 1);
+		t->setParentItem(nullptr);
 	}
 
 	// ---- program start ----------------------------------------------------------

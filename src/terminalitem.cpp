@@ -163,6 +163,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->setFlag(ItemAcceptsInputMethod, false);
 	this->setRenderTarget(QQuickPaintedItem::FramebufferObject);
 	this->setCursor(QCursor(Qt::IBeamCursor));
+	QObject::connect(this, &TerminalItem::linkUnderlineAllChanged, this, &TerminalItem::updateHoveredLink);
 
 	ghostty_terminal_new(nullptr, &this->mTerm, static_cast<uint16_t>(this->mCols), static_cast<uint16_t>(this->mRows));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_USERDATA, this);
@@ -507,13 +508,18 @@ void TerminalItem::itemChange(ItemChange change, const ItemChangeData& value) {
 	if (change != ItemSceneChange) return;
 	if (this->mWatchedWindow) this->mWatchedWindow->removeEventFilter(this);
 	this->mWatchedWindow = value.window;
-	if (this->mWatchedWindow && !this->mStarted) this->mWatchedWindow->installEventFilter(this);
+	if (this->mWatchedWindow) this->mWatchedWindow->installEventFilter(this);
 	this->ensureStarted();
 }
 
-// The window's first expose: it has its real size now.
+// The window's first expose: it has its real size now. Ctrl coming up anywhere in the window
+// (the keyboard may be on its way to another tab's terminal) ends Ctrl+Tab through recent tabs.
 bool TerminalItem::eventFilter(QObject* watched, QEvent* event) {
-	if (event->type() == QEvent::Expose && watched == this->mWatchedWindow && this->mWatchedWindow->isExposed()) {
+	if (event->type() == QEvent::KeyRelease && watched == this->mWatchedWindow
+	    && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Control) {
+		emit this->controlReleased();
+	}
+	if (!this->mStarted && event->type() == QEvent::Expose && watched == this->mWatchedWindow && this->mWatchedWindow->isExposed()) {
 		this->mWatchedWindow->setProperty(WindowShownProperty, true);
 		QMetaObject::invokeMethod(this, [this] { this->ensureStarted(); }, Qt::QueuedConnection);
 	}
@@ -528,7 +534,6 @@ void TerminalItem::ensureStarted(bool force) {
 	}
 	this->mStarted = true;
 	this->mStartFallback.stop();
-	if (this->mWatchedWindow) this->mWatchedWindow->removeEventFilter(this);
 
 	QString program;
 	QStringList args;
@@ -829,7 +834,7 @@ void TerminalItem::selectAll() {
 	if (!this->allSelection(&selection)) return;
 	this->mSelecting = false;
 	this->setSelection(selection);
-	this->setPrimarySelectionText();
+	// Not into the primary selection: a whole history there is more in the way than useful.
 }
 
 void TerminalItem::copyAll() {
@@ -838,7 +843,6 @@ void TerminalItem::copyAll() {
 	if (!this->allSelection(&selection)) return;
 	const auto text = this->formatSelection(selection);
 	QGuiApplication::clipboard()->setText(text);
-	QGuiApplication::clipboard()->setText(text, QClipboard::Selection);
 }
 
 // Like Ghostty's clear: history and screen go, the prompt stays. A shell waiting at its
@@ -935,13 +939,15 @@ void TerminalItem::paint(QPainter* p) {
 	int viewTop = 0;
 	int shift = 0;
 	bool showMatches = false;
-	Link link;
+	std::vector<Link> links; // underlined
 	int linkTop = 0;
+	const bool allLinks = this->mAllLinksShown;
 	{
 		const auto lock = this->lockTerminal();
 		ghostty_render_state_begin_update(this->mRender, this->mTerm);
-		link = this->mHoverLink;
-		if (link.valid()) linkTop = static_cast<int>(this->scrollbar().offset);
+		if (allLinks) links = this->visibleUrls();
+		if (this->mHoverLink.valid()) links.push_back(this->mHoverLink);
+		if (!links.empty()) linkTop = static_cast<int>(this->scrollbar().offset);
 		if (!this->mMatches.empty() && !this->altScreen() && this->searchShift(&shift)) {
 			viewTop = static_cast<int>(this->scrollbar().offset);
 			showMatches = true;
@@ -1011,6 +1017,7 @@ void TerminalItem::paint(QPainter* p) {
 			if (cell.style.flags & GHOSTTY_STYLE_FLAG_FAINT) cell.fg = mix(cell.bg, cell.fg, 0.6);
 			cell.selected = hasSelection && c >= rowSelection.start_x && c <= rowSelection.end_x;
 			cell.link = false;
+			if (allLinks) ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &cell.link);
 			if (cell.selected) {
 				cell.bg = this->mSelectionColor;
 				cell.fg = this->mSelectionText;
@@ -1045,7 +1052,7 @@ void TerminalItem::paint(QPainter* p) {
 			}
 		}
 
-		if (link.valid()) {
+		for (const auto& link: links) {
 			const int sy = linkTop + r;
 			if (sy >= link.startY && sy <= link.endY) {
 				const int from = sy == link.startY ? link.startX : 0;
@@ -1611,9 +1618,11 @@ void TerminalItem::hoverLeaveEvent(QHoverEvent* e) {
 }
 
 void TerminalItem::hoverMoveEvent(QHoverEvent* e) {
+	// Qt Quick repeats hover events after frames with the keys it last saw, which lag one key
+	// behind on Wayland: without a move, the keys followed from the keyboard stay.
+	if (!this->mPointerInside || e->position() != this->mPointer) this->mPointerMods = e->modifiers();
 	this->mPointerInside = true;
 	this->mPointer = e->position();
-	this->mPointerMods = e->modifiers();
 	this->updateHoveredLink();
 	if (!this->mouseTracking()) { e->ignore(); return; }
 	// The encoder only reports motion if the app asked for it.
@@ -1773,7 +1782,42 @@ TerminalItem::Link TerminalItem::urlAt(int x, int y) const {
 	return {};
 }
 
+// Without asking where the pointer is: after a resize (fullscreen) the compositor may not say
+// until the mouse moves.
+bool TerminalItem::showAllLinks() const {
+	return this->mLinkUnderlineAll && this->linkKeysHeld(this->mPointerMods);
+}
+
+std::vector<TerminalItem::Link> TerminalItem::visibleUrls() const {
+	const auto lock = this->lockTerminal();
+	const int top = static_cast<int>(this->scrollbar().offset);
+	const int bottom = std::min(top + this->mRows, static_cast<int>(this->scrollbar().total)) - 1;
+	const int first = this->historyRows() - this->scrollbackCount();
+	// A line wrapped in from above the screen counts from its start.
+	int y = top;
+	while (y > first && top - y < MaxLinkRows && this->rowWraps(y - 1)) y--;
+
+	std::vector<Link> found;
+	while (y <= bottom) {
+		QString text;
+		std::vector<TextCell> cells;
+		qsizetype contentEnd = 0;
+		for (int rows = 0; this->appendRowText(y, text, cells, &contentEnd) && rows < MaxLinkRows; rows++) y++;
+		y++;
+		for (const auto& span: links::findUrls(text)) {
+			const auto& a = cells[static_cast<size_t>(span.start)];
+			const auto& b = cells[static_cast<size_t>(span.start + span.length - 1)];
+			found.push_back({a.y, a.x, b.y, b.x + b.width - 1, text.mid(span.start, span.length)});
+		}
+	}
+	return found;
+}
+
 void TerminalItem::updateHoveredLink() {
+	if (const bool all = this->showAllLinks(); all != this->mAllLinksShown) {
+		this->mAllLinksShown = all;
+		this->update();
+	}
 	Link link;
 	if (this->mPointerInside && this->linkKeysHeld(this->mPointerMods)) link = this->linkAtPosition(this->mPointer);
 	if (link == this->mHoverLink) return;

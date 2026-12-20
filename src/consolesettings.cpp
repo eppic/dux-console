@@ -123,6 +123,7 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"zoomIn", {"Ctrl++", "Ctrl+="}},
 	    {"zoomOut", {"Ctrl+-"}},
 	    {"zoomReset", {"Ctrl+0"}},
+	    {"fullscreen", {"Ctrl+Return", "F11"}},
 	};
 	for (int i = 1; i <= 9; i++) m[QStringLiteral("gotoTab%1").arg(i)] = {QStringLiteral("Alt+%1").arg(i)};
 	return m;
@@ -178,6 +179,9 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("zoomScope", {"tab", "window", "all"}, v.zoomScope);
 	r.flag("zoomWheel", v.zoomWheel);
 	r.flag("zoomHint", v.zoomHint);
+	r.flag("linkUnderlineAll", v.linkUnderlineAll);
+	r.choice("newTabPosition", {"next", "end"}, v.newTabPosition);
+	r.choice("tabSwitch", {"order", "recent"}, v.tabSwitch);
 
 	if (const auto kb = r.value("keybinds"); kb && !kb->isObject()) {
 		r.problem("keybinds", QStringLiteral("not an object"));

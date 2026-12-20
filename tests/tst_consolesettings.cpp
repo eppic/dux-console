@@ -152,6 +152,23 @@ private slots:
 		QCOMPARE(v.keybinds.at("zoomOut"), QStringList {});
 	}
 
+	void tabAndLinkOptions() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.linkUnderlineAll);
+		QCOMPARE(v.newTabPosition, QString("next"));
+		QCOMPARE(v.tabSwitch, QString("order"));
+		QCOMPARE(v.keybinds.at("fullscreen"), (QStringList {"Ctrl+Return", "F11"}));
+		QVERIFY(ConsoleSettings::parse(R"({"linkUnderlineAll": false, "newTabPosition": "end", "tabSwitch": "recent"})", v));
+		QVERIFY(!v.linkUnderlineAll);
+		QCOMPARE(v.newTabPosition, QString("end"));
+		QCOMPARE(v.tabSwitch, QString("recent"));
+		QStringList problems;
+		QVERIFY(ConsoleSettings::parse(R"({"newTabPosition": "left", "tabSwitch": "mru"})", v, nullptr, &problems));
+		QCOMPARE(problems.size(), 2);
+		QCOMPARE(v.newTabPosition, QString("next"));
+		QCOMPARE(v.tabSwitch, QString("order"));
+	}
+
 	void linkClickModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.linkClick, QString("ctrl"));

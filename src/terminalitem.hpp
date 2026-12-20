@@ -69,6 +69,9 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QString linkClick READ linkClick WRITE setLinkClick NOTIFY linkClickChanged)
 	// Whether Ctrl+wheel asks to zoom (zoomRequested); otherwise it scrolls like the plain wheel.
 	Q_PROPERTY(bool zoomWheel MEMBER mZoomWheel NOTIFY zoomWheelChanged)
+	// Whether every link on screen is underlined while the keys that open links are held, not
+	// only the one under the pointer.
+	Q_PROPERTY(bool linkUnderlineAll MEMBER mLinkUnderlineAll NOTIFY linkUnderlineAllChanged)
 	// The link under the pointer while the keys that open it are held, empty without one; where it
 	// is drawn, in item coordinates (rows it spans are covered whole); and whether it may be opened.
 	Q_PROPERTY(QString hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
@@ -196,6 +199,9 @@ signals:
 	void searchChanged();
 	void linkClickChanged();
 	void zoomWheelChanged();
+	void linkUnderlineAllChanged();
+	// Ctrl went up in this terminal's window (ends Ctrl+Tab through recent tabs).
+	void controlReleased();
 	void hoveredLinkChanged();
 	// The user scrolled with the wheel or the keyboard (not new output).
 	void scrolledByUser();
@@ -323,6 +329,10 @@ private:
 	[[nodiscard]] Link hyperlinkAt(int x, int y) const;
 	[[nodiscard]] QString hyperlinkUri(int x, int y) const;
 	[[nodiscard]] Link urlAt(int x, int y) const;
+	// The URLs written out in the rows on screen, for underlining them all.
+	[[nodiscard]] std::vector<Link> visibleUrls() const;
+	// Whether all links are underlined now (linkUnderlineAll and the link keys held).
+	[[nodiscard]] bool showAllLinks() const;
 	// Whether `mods` are the keys that make links clickable now.
 	[[nodiscard]] bool linkKeysHeld(Qt::KeyboardModifiers mods) const;
 	// Finds the link under the pointer again (pointer moved, keys changed, output, scrolling).
@@ -437,6 +447,8 @@ private:
 
 	QString mLinkClick = QStringLiteral("ctrl");
 	bool mZoomWheel = true;
+	bool mLinkUnderlineAll = true;
+	bool mAllLinksShown = false;
 	QPointF mPointer;
 	bool mPointerInside = false;
 	Qt::KeyboardModifiers mPointerMods;

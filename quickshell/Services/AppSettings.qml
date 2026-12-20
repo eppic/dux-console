@@ -30,6 +30,9 @@ Singleton {
     readonly property string zoomScope: config.zoomScope
     readonly property bool zoomWheel: config.zoomWheel
     readonly property bool zoomHint: config.zoomHint
+    readonly property bool linkUnderlineAll: config.linkUnderlineAll
+    readonly property string newTabPosition: config.newTabPosition
+    readonly property string tabSwitch: config.tabSwitch
     // action name -> list of key sequence strings (empty list = turned off with "none")
     readonly property var keybinds: config.keybinds
     // What is wrong in the file, "line N: key: why"; empty when it is fine.

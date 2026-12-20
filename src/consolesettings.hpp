@@ -34,6 +34,9 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString zoomScope READ zoomScope NOTIFY changed)
 	Q_PROPERTY(bool zoomWheel READ zoomWheel NOTIFY changed)
 	Q_PROPERTY(bool zoomHint READ zoomHint NOTIFY changed)
+	Q_PROPERTY(bool linkUnderlineAll READ linkUnderlineAll NOTIFY changed)
+	Q_PROPERTY(QString newTabPosition READ newTabPosition NOTIFY changed)
+	Q_PROPERTY(QString tabSwitch READ tabSwitch NOTIFY changed)
 	Q_PROPERTY(QVariantMap keybinds READ keybinds NOTIFY changed)
 	// What is wrong with the file, one line each; empty when nothing is. Re-sent on every reload
 	// that finds problems, also the same ones.
@@ -61,6 +64,9 @@ public:
 		QString zoomScope = QStringLiteral("tab"); // tab | window | all: what zooming changes; it starts at fontSize
 		bool zoomWheel = true; // Ctrl+wheel zooms
 		bool zoomHint = true;  // the zoom level shows for a moment after it changed
+		bool linkUnderlineAll = true; // every link on screen is underlined while the link keys are held
+		QString newTabPosition = QStringLiteral("next"); // next | end: where a new tab goes
+		QString tabSwitch = QStringLiteral("order"); // order | recent: what Ctrl+Tab steps through
 		// action -> key sequences; empty when "none" turned the action off
 		std::map<QString, QStringList> keybinds = defaultKeybinds();
 
@@ -98,6 +104,9 @@ public:
 	[[nodiscard]] QString zoomScope() const { return this->mValues.zoomScope; }
 	[[nodiscard]] bool zoomWheel() const { return this->mValues.zoomWheel; }
 	[[nodiscard]] bool zoomHint() const { return this->mValues.zoomHint; }
+	[[nodiscard]] bool linkUnderlineAll() const { return this->mValues.linkUnderlineAll; }
+	[[nodiscard]] QString newTabPosition() const { return this->mValues.newTabPosition; }
+	[[nodiscard]] QString tabSwitch() const { return this->mValues.tabSwitch; }
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
 	[[nodiscard]] QVariantMap keybinds() const;
 	[[nodiscard]] QStringList problems() const { return this->mProblems; }

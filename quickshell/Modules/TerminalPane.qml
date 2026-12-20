@@ -27,6 +27,7 @@ TerminalView {
     paddingY: AppSettings.paddingY
     linkClick: AppSettings.linkClick
     zoomWheel: AppSettings.zoomWheel
+    linkUnderlineAll: AppSettings.linkUnderlineAll
     command: AppSettings.command
     arguments: argsJson !== "" ? JSON.parse(argsJson) : []
     workingDirectory: cwd !== "" ? cwd : AppSettings.workingDirectory
