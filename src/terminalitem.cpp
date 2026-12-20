@@ -32,7 +32,14 @@ constexpr int MaxMatches = 100000;
 constexpr int MarkResolution = 1024; // marks closer than this part of the bar are one
 constexpr int MaxLinkRows = 20;       // how far up and down a link is followed across wrapped rows
 
-QElapsedTimer gLastDoubleClick; // NOLINT: UI-thread only
+constexpr int AutoscrollMs = 50;      // one row per tick near the edge, faster further out
+
+// Event times for the selection gesture, which counts double and triple clicks by them.
+uint64_t monotonicNs() {
+	static QElapsedTimer clock; // NOLINT: UI-thread only
+	if (!clock.isValid()) clock.start();
+	return static_cast<uint64_t>(clock.nsecsElapsed());
+}
 
 // Double click stops a word at these (and at empty cells).
 constexpr uint32_t WordBoundaries[] = {0, ' ', '\t', 0xa0, '\'', '"', '`', '|', '(', ')', '[', ']', '{', '}', '<', '>', ',', ';'};
@@ -177,6 +184,18 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	const bool unwrap = true; // a long line the terminal wrapped is copied as one line
 	ghostty_formatter_set(this->mFormatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap);
 
+	ghostty_selection_gesture_new(nullptr, &this->mGesture);
+	ghostty_selection_gesture_event_new(nullptr, &this->mPressEvent, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_PRESS);
+	ghostty_selection_gesture_event_new(nullptr, &this->mReleaseEvent, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_RELEASE);
+	ghostty_selection_gesture_event_new(nullptr, &this->mDragEvent, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_DRAG);
+	ghostty_selection_gesture_event_new(nullptr, &this->mTickEvent, GHOSTTY_SELECTION_GESTURE_EVENT_TYPE_AUTOSCROLL_TICK);
+	const GhosttyCodepoints boundaries {WordBoundaries, std::size(WordBoundaries)};
+	for (auto* event: {this->mPressEvent, this->mDragEvent, this->mTickEvent}) {
+		ghostty_selection_gesture_event_set(event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_WORD_BOUNDARY_CODEPOINTS, &boundaries);
+	}
+	this->mAutoscroll.setInterval(AutoscrollMs);
+	QObject::connect(&this->mAutoscroll, &QTimer::timeout, this, &TerminalItem::autoscrollTick);
+
 	this->applyScrollbackLimit();
 	this->applyColors();
 	this->applyCursorDefaults();
@@ -209,6 +228,11 @@ TerminalItem::~TerminalItem() {
 	this->mPty.hangup();
 	ghostty_tracked_grid_ref_free(this->mAnchor);
 	ghostty_tracked_grid_ref_free(this->mSearchAnchor);
+	ghostty_selection_gesture_event_free(this->mPressEvent);
+	ghostty_selection_gesture_event_free(this->mReleaseEvent);
+	ghostty_selection_gesture_event_free(this->mDragEvent);
+	ghostty_selection_gesture_event_free(this->mTickEvent);
+	ghostty_selection_gesture_free(this->mGesture, this->mTerm);
 	ghostty_formatter_free(this->mFormatter);
 	ghostty_mouse_event_free(this->mMouseEvent);
 	ghostty_mouse_encoder_free(this->mMouseEncoder);
@@ -634,6 +658,8 @@ void TerminalItem::refreshScrollState() {
 	if (alt != this->mCachedAlt) {
 		this->mCachedAlt = alt;
 		this->clearSelection();
+		this->mAutoscroll.stop();
+		ghostty_selection_gesture_reset(this->mGesture, this->mTerm);
 		if (alt) this->endSearch();
 		changed = true;
 	}
@@ -1323,58 +1349,27 @@ void TerminalItem::mousePressEvent(QMouseEvent* e) {
 		}
 	}
 
-	GhosttyGridRef ref {};
-	if (ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(e->position()), &ref) != GHOSTTY_SUCCESS) { e->accept(); return; }
-
-	// A press right after a double click is the third click: select the line.
-	if (gLastDoubleClick.isValid()
-	    && gLastDoubleClick.elapsed() < QGuiApplication::styleHints()->mouseDoubleClickInterval()) {
-		gLastDoubleClick.invalidate();
-		auto options = GHOSTTY_INIT_SIZED(GhosttyTerminalSelectLineOptions);
-		options.ref = ref;
-		GhosttySelection selection {};
-		if (ghostty_terminal_select_line(this->mTerm, &options, &selection) == GHOSTTY_SUCCESS) {
-			this->mSelecting = false;
-			this->setSelection(selection);
-			this->setPrimarySelectionText();
-		}
-		e->accept();
-		return;
+	// Shift+click extends a selection; while an app takes the mouse, Shift already means selecting.
+	if ((e->modifiers() & Qt::ShiftModifier) && !this->mouseTracking() && this->hasSelection()) {
+		this->extendSelection(e->position());
+	} else {
+		this->startSelection(e->position());
 	}
-
-	this->clearSelection();
-	ghostty_tracked_grid_ref_free(this->mAnchor);
-	this->mAnchor = nullptr;
-	ghostty_terminal_grid_ref_track(this->mTerm, this->viewportPoint(e->position()), &this->mAnchor);
-	this->mSelecting = this->mAnchor != nullptr;
 	e->accept();
 }
 
 void TerminalItem::mouseMoveEvent(QMouseEvent* e) {
 	const auto lock = this->lockTerminal();
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_MOTION)) { e->accept(); return; }
-	if (!this->mSelecting || !this->mAnchor) return;
-
-	GhosttySelection selection {};
-	if (ghostty_tracked_grid_ref_snapshot(this->mAnchor, &selection.start) != GHOSTTY_SUCCESS
-	    || ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(e->position()), &selection.end) != GHOSTTY_SUCCESS) {
-		return;
-	}
-	const bool sameCell = selection.start.node == selection.end.node && selection.start.x == selection.end.x
-	                   && selection.start.y == selection.end.y;
-	if (sameCell) {
-		ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
-		this->update();
-	} else {
-		this->setSelection(selection);
-	}
+	if (!this->mSelecting) return;
+	this->dragSelection(e->position());
 	e->accept();
 }
 
 void TerminalItem::mouseReleaseEvent(QMouseEvent* e) {
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_RELEASE)) { e->accept(); return; }
 	if (e->button() != Qt::LeftButton) return;
-	this->mSelecting = false;
+	if (this->mSelecting) this->endSelection(e->position());
 	const auto pressed = std::exchange(this->mPressedLink, QString());
 	if (!pressed.isEmpty() && !this->hasSelection() && this->linkAtPosition(e->position()).uri == pressed) {
 		// The second click of a double click does not open it again.
@@ -1390,27 +1385,178 @@ void TerminalItem::mouseReleaseEvent(QMouseEvent* e) {
 	e->accept();
 }
 
+// Qt delivers the second click of a double click as a press first, then this; the press did
+// the work already (for apps too, which would otherwise hear the click twice).
 void TerminalItem::mouseDoubleClickEvent(QMouseEvent* e) {
-	const auto lock = this->lockTerminal();
-	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_PRESS)) { e->accept(); return; }
-	if (e->button() != Qt::LeftButton) return;
-	// Ctrl+double click on a link opens it (once) and selects nothing.
-	if (!this->mPressedLink.isEmpty() && this->mLinkClick != QLatin1String("click")) { e->accept(); return; }
-
-	GhosttyGridRef ref {};
-	if (ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(e->position()), &ref) != GHOSTTY_SUCCESS) return;
-	auto options = GHOSTTY_INIT_SIZED(GhosttyTerminalSelectWordOptions);
-	options.ref = ref;
-	options.boundary_codepoints = WordBoundaries;
-	options.boundary_codepoints_len = std::size(WordBoundaries);
-	GhosttySelection selection {};
-	this->mSelecting = false;
-	if (ghostty_terminal_select_word(this->mTerm, &options, &selection) == GHOSTTY_SUCCESS) {
-		this->setSelection(selection);
-		this->setPrimarySelectionText();
-	}
-	gLastDoubleClick.start();
 	e->accept();
+}
+
+void TerminalItem::setGestureGeometry(GhosttySelectionGestureEvent event, const QPointF& pos) const {
+	GhosttySelectionGestureGeometry geometry {};
+	geometry.columns = static_cast<uint32_t>(this->mCols);
+	geometry.cell_width = static_cast<uint32_t>(std::max(1.0, this->mCellW));
+	geometry.padding_left = static_cast<uint32_t>(this->mPaddingX);
+	geometry.screen_height = static_cast<uint32_t>(std::max(1.0, this->height()));
+	const GhosttySurfacePosition at {pos.x(), pos.y()};
+	ghostty_selection_gesture_event_set(event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_GEOMETRY, &geometry);
+	ghostty_selection_gesture_event_set(event, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &at);
+}
+
+void TerminalItem::startSelection(const QPointF& pos) {
+	const auto lock = this->lockTerminal();
+	this->mExtending = false;
+	GhosttyGridRef ref {};
+	if (ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(pos), &ref) != GHOSTTY_SUCCESS) return;
+
+	const GhosttySurfacePosition at {pos.x(), pos.y()};
+	const uint64_t now = monotonicNs();
+	const uint64_t interval = static_cast<uint64_t>(QGuiApplication::styleHints()->mouseDoubleClickInterval()) * 1000000;
+	const double distance = std::max(1, QGuiApplication::styleHints()->mouseDoubleClickDistance());
+	ghostty_selection_gesture_event_set(this->mPressEvent, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref);
+	ghostty_selection_gesture_event_set(this->mPressEvent, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_POSITION, &at);
+	ghostty_selection_gesture_event_set(this->mPressEvent, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_TIME_NS, &now);
+	ghostty_selection_gesture_event_set(this->mPressEvent, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_INTERVAL_NS, &interval);
+	ghostty_selection_gesture_event_set(this->mPressEvent, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REPEAT_DISTANCE, &distance);
+
+	// One click selects nothing yet, two select the word, three the line.
+	GhosttySelection selection {};
+	if (ghostty_selection_gesture_event(this->mGesture, this->mTerm, this->mPressEvent, &selection) == GHOSTTY_SUCCESS) {
+		this->setSelection(selection);
+	} else {
+		this->clearSelection();
+	}
+	this->mSelecting = true;
+	this->mDragPos = pos;
+}
+
+void TerminalItem::extendSelection(const QPointF& pos) {
+	const auto lock = this->lockTerminal();
+	GhosttySelection current {};
+	GhosttySelection ordered {};
+	GhosttyGridRef ref {};
+	if (ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_SELECTION, &current) != GHOSTTY_SUCCESS
+	    || ghostty_terminal_selection_ordered(this->mTerm, &current, GHOSTTY_SELECTION_ORDER_FORWARD, &ordered) != GHOSTTY_SUCCESS
+	    || ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(pos), &ref) != GHOSTTY_SUCCESS) {
+		this->startSelection(pos);
+		return;
+	}
+	// A click before the selection moves its start, any other its end.
+	GhosttySelection probe {};
+	probe.start = ordered.start;
+	probe.end = ref;
+	GhosttySelectionOrder order = GHOSTTY_SELECTION_ORDER_FORWARD;
+	ghostty_terminal_selection_order(this->mTerm, &probe, &order);
+	const GhosttyGridRef keep = order == GHOSTTY_SELECTION_ORDER_REVERSE ? ordered.end : ordered.start;
+
+	GhosttyPointCoordinate keepAt {};
+	if (ghostty_terminal_point_from_grid_ref(this->mTerm, &keep, GHOSTTY_POINT_TAG_SCREEN, &keepAt) != GHOSTTY_SUCCESS) return;
+	ghostty_tracked_grid_ref_free(this->mAnchor);
+	this->mAnchor = nullptr;
+	if (ghostty_terminal_grid_ref_track(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, keepAt.x, static_cast<int>(keepAt.y)), &this->mAnchor) != GHOSTTY_SUCCESS) return;
+
+	// The next click starts counting anew.
+	ghostty_selection_gesture_reset(this->mGesture, this->mTerm);
+	this->mExtending = true;
+	this->mSelecting = true;
+	this->dragSelection(pos);
+}
+
+void TerminalItem::dragSelection(const QPointF& pos) {
+	const auto lock = this->lockTerminal();
+	this->mDragPos = pos;
+	GhosttyGridRef ref {};
+	if (ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(pos), &ref) != GHOSTTY_SUCCESS) return;
+
+	GhosttySelection selection {};
+	bool selected = false;
+	if (this->mExtending) {
+		selected = this->mAnchor && ghostty_tracked_grid_ref_snapshot(this->mAnchor, &selection.start) == GHOSTTY_SUCCESS;
+		selection.end = ref;
+	} else {
+		ghostty_selection_gesture_event_set(this->mDragEvent, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref);
+		this->setGestureGeometry(this->mDragEvent, pos);
+		selected = ghostty_selection_gesture_event(this->mGesture, this->mTerm, this->mDragEvent, &selection) == GHOSTTY_SUCCESS;
+	}
+	if (selected) {
+		this->setSelection(selection);
+	} else {
+		// Back on the cell where a plain click started: nothing is selected.
+		ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
+		this->update();
+	}
+	this->updateAutoscroll();
+}
+
+void TerminalItem::endSelection(const QPointF& pos) {
+	const auto lock = this->lockTerminal();
+	this->mAutoscroll.stop();
+	if (!this->mExtending) {
+		GhosttyGridRef ref {};
+		if (ghostty_terminal_grid_ref(this->mTerm, this->viewportPoint(pos), &ref) == GHOSTTY_SUCCESS) {
+			ghostty_selection_gesture_event_set(this->mReleaseEvent, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, &ref);
+		} else {
+			ghostty_selection_gesture_event_set(this->mReleaseEvent, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_REF, nullptr);
+		}
+		ghostty_selection_gesture_event(this->mGesture, this->mTerm, this->mReleaseEvent, nullptr);
+	}
+	this->mSelecting = false;
+	this->mExtending = false;
+}
+
+int TerminalItem::autoscrollDirection() const {
+	if (!this->mSelecting) return 0;
+	if (this->mExtending) {
+		if (this->mDragPos.y() < this->mPaddingY) return -1;
+		if (this->mDragPos.y() >= this->mPaddingY + this->mRows * this->mCellH) return 1;
+		return 0;
+	}
+	const auto lock = this->lockTerminal();
+	GhosttySelectionGestureAutoscroll direction = GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_NONE;
+	ghostty_selection_gesture_get(this->mGesture, this->mTerm, GHOSTTY_SELECTION_GESTURE_DATA_AUTOSCROLL, &direction);
+	if (direction == GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_UP) return -1;
+	if (direction == GHOSTTY_SELECTION_GESTURE_AUTOSCROLL_DOWN) return 1;
+	return 0;
+}
+
+// Past the top or bottom edge the view scrolls along, faster the further out the pointer is.
+void TerminalItem::updateAutoscroll() {
+	const int direction = this->autoscrollDirection();
+	if (direction == 0 || this->altScreen()) {
+		this->mAutoscroll.stop();
+		return;
+	}
+	const qreal beyond = direction < 0 ? this->mPaddingY - this->mDragPos.y()
+	                                   : this->mDragPos.y() - (this->mPaddingY + this->mRows * this->mCellH);
+	const int rowsOut = static_cast<int>(std::max(0.0, beyond) / std::max(1.0, this->mCellH));
+	this->mAutoscroll.setInterval(std::max(10, AutoscrollMs - rowsOut * 10));
+	if (!this->mAutoscroll.isActive()) this->mAutoscroll.start();
+}
+
+void TerminalItem::autoscrollTick() {
+	const auto lock = this->lockTerminal();
+	const int direction = this->autoscrollDirection();
+	if (direction == 0 || this->altScreen()) {
+		this->mAutoscroll.stop();
+		return;
+	}
+	if (this->mExtending) {
+		this->setScrollOffset(this->scrollOffset() - direction);
+		this->dragSelection(this->mDragPos);
+	} else {
+		const auto viewport = this->viewportPoint(this->mDragPos).value.coordinate;
+		ghostty_selection_gesture_event_set(this->mTickEvent, GHOSTTY_SELECTION_GESTURE_EVENT_OPT_VIEWPORT, &viewport);
+		this->setGestureGeometry(this->mTickEvent, this->mDragPos);
+		GhosttySelection selection {};
+		if (ghostty_selection_gesture_event(this->mGesture, this->mTerm, this->mTickEvent, &selection) == GHOSTTY_SUCCESS) {
+			this->setSelection(selection);
+		}
+		// The tick scrolled the view itself.
+		this->setScrollOffset(this->scrollOffset()); // keeps it inside scrollbackLines
+		this->refreshScrollState();
+		this->updateAutoscroll();
+	}
+	emit this->scrolledByUser();
+	this->update();
 }
 
 void TerminalItem::hoverEnterEvent(QHoverEvent* e) {

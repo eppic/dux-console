@@ -261,6 +261,18 @@ private:
 	bool forwardMouse(QMouseEvent* event, GhosttyMouseAction action);
 	void sendMouse(GhosttyMouseAction action, GhosttyMouseButton button, const QPointF& pos, Qt::KeyboardModifiers mods);
 	void pasteText(QString text);
+	// Selecting with the mouse: ghostty's gesture counts clicks (cell, word, line), follows drags
+	// and asks to scroll when the pointer leaves the view.
+	void startSelection(const QPointF& pos);
+	// Shift+click: the selection runs from its far end to the click; dragging moves that end.
+	void extendSelection(const QPointF& pos);
+	void dragSelection(const QPointF& pos);
+	void endSelection(const QPointF& pos);
+	void updateAutoscroll();
+	void autoscrollTick();
+	// Which way the view should scroll for the drag: -1 up, 1 down, 0 not at all.
+	[[nodiscard]] int autoscrollDirection() const;
+	void setGestureGeometry(GhosttySelectionGestureEvent event, const QPointF& pos) const;
 
 	// A match in screen coordinates (rows counted from the oldest line the terminal holds);
 	// the end is inclusive.
@@ -396,8 +408,16 @@ private:
 	bool mCachedAlt = false;
 	bool mScrollSignalPending = false;
 
-	bool mSelecting = false;
-	GhosttyTrackedGridRef mAnchor = nullptr; // where a drag selection started
+	bool mSelecting = false; // the left button is down for selecting
+	bool mExtending = false; // that press was a Shift+click extension
+	GhosttyTrackedGridRef mAnchor = nullptr; // the end a Shift+click extension keeps
+	GhosttySelectionGesture mGesture = nullptr;
+	GhosttySelectionGestureEvent mPressEvent = nullptr;
+	GhosttySelectionGestureEvent mReleaseEvent = nullptr;
+	GhosttySelectionGestureEvent mDragEvent = nullptr;
+	GhosttySelectionGestureEvent mTickEvent = nullptr;
+	QPointF mDragPos; // where the pointer was last while selecting
+	QTimer mAutoscroll;
 	int mWheelAccum = 0;
 
 	QString mLinkClick = QStringLiteral("ctrl");

@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <QWheelEvent>
 #include <QSignalSpy>
+#include <QStyleHints>
 #include <QTest>
 #include <QThread>
 
@@ -71,6 +72,20 @@ class TstTerminalItem: public QObject {
 		const Qt::MouseButtons held = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::MouseButtons(button);
 		QMouseEvent e(type, at, at, button, held, mods);
 		QCoreApplication::sendEvent(t, &e);
+	}
+
+	// A point inside a cell: `fx` is how far across it (0 left edge, 1 right edge).
+	static QPointF cellAt(TerminalItem* t, int col, int row, qreal fx) {
+		return {(col + fx) * t->cellWidth(), (row + 0.5) * t->cellHeight()};
+	}
+
+	// What Qt sends for a double click: press, release, press, double click, release.
+	static void doubleClick(TerminalItem* t, QPointF at) {
+		mouse(t, QEvent::MouseButtonPress, at, Qt::LeftButton);
+		mouse(t, QEvent::MouseButtonRelease, at, Qt::LeftButton);
+		mouse(t, QEvent::MouseButtonPress, at, Qt::LeftButton);
+		mouse(t, QEvent::MouseButtonDblClick, at, Qt::LeftButton);
+		mouse(t, QEvent::MouseButtonRelease, at, Qt::LeftButton);
 	}
 
 	static void click(TerminalItem* t, QPointF at, Qt::KeyboardModifiers mods = Qt::NoModifier) {
@@ -384,8 +399,9 @@ private slots:
 		auto t = make("printf 'hello world\\nsecond line\\n'; sleep 3");
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("second line"), 3000);
 		mouse(t.get(), QEvent::MouseButtonPress, cellCenter(t.get(), 6, 0), Qt::LeftButton);
-		mouse(t.get(), QEvent::MouseMove, cellCenter(t.get(), 5, 1), Qt::LeftButton);
-		mouse(t.get(), QEvent::MouseButtonRelease, cellCenter(t.get(), 5, 1), Qt::LeftButton);
+		// A cell counts once the pointer is past its middle, as in text editors.
+		mouse(t.get(), QEvent::MouseMove, cellAt(t.get(), 5, 1, 0.8), Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, cellAt(t.get(), 5, 1, 0.8), Qt::LeftButton);
 		QVERIFY(t->hasSelection());
 		QCOMPARE(t->selectedText(), QString("world\nsecond"));
 		if (QGuiApplication::clipboard()->supportsSelection())
@@ -399,14 +415,107 @@ private slots:
 		auto t = make("printf 'alpha beta-gamma delta\\n'; sleep 3");
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("delta"), 3000);
 		const auto at = cellCenter(t.get(), 8, 0); // inside "beta-gamma"
-		mouse(t.get(), QEvent::MouseButtonPress, at, Qt::LeftButton);
-		mouse(t.get(), QEvent::MouseButtonRelease, at, Qt::LeftButton);
-		mouse(t.get(), QEvent::MouseButtonDblClick, at, Qt::LeftButton);
-		mouse(t.get(), QEvent::MouseButtonRelease, at, Qt::LeftButton);
+		doubleClick(t.get(), at);
 		QCOMPARE(t->selectedText(), QString("beta-gamma"));
-		mouse(t.get(), QEvent::MouseButtonPress, at, Qt::LeftButton);
-		mouse(t.get(), QEvent::MouseButtonRelease, at, Qt::LeftButton);
+		click(t.get(), at); // the third click
 		QCOMPARE(t->selectedText(), QString("alpha beta-gamma delta"));
+		if (QGuiApplication::clipboard()->supportsSelection())
+			QCOMPARE(QGuiApplication::clipboard()->text(QClipboard::Selection), QString("alpha beta-gamma delta"));
+	}
+
+	void doubleClickAndDragSelectsWholeWords() {
+		auto t = make("printf 'alpha beta gamma delta\n'; sleep 3");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("delta"), 3000);
+		const auto beta = cellCenter(t.get(), 7, 0);
+		// Second press of a double click, then dragging before letting go.
+		click(t.get(), beta);
+		mouse(t.get(), QEvent::MouseButtonPress, beta, Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseButtonDblClick, beta, Qt::LeftButton);
+		QCOMPARE(t->selectedText(), QString("beta"));
+		mouse(t.get(), QEvent::MouseMove, cellCenter(t.get(), 18, 0), Qt::LeftButton); // inside "delta"
+		QCOMPARE(t->selectedText(), QString("beta gamma delta"));
+		mouse(t.get(), QEvent::MouseMove, cellCenter(t.get(), 1, 0), Qt::LeftButton); // back into "alpha"
+		QCOMPARE(t->selectedText(), QString("alpha beta"));
+		mouse(t.get(), QEvent::MouseButtonRelease, cellCenter(t.get(), 1, 0), Qt::LeftButton);
+		QCOMPARE(t->selectedText(), QString("alpha beta"));
+	}
+
+	void tripleClickAndDragSelectsWholeLines() {
+		auto t = make("printf 'one\ntwo\nthree\nfour\n'; sleep 3");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("four"), 3000);
+		const auto two = cellCenter(t.get(), 1, 1);
+		doubleClick(t.get(), two);
+		mouse(t.get(), QEvent::MouseButtonPress, two, Qt::LeftButton);
+		QCOMPARE(t->selectedText(), QString("two"));
+		mouse(t.get(), QEvent::MouseMove, cellCenter(t.get(), 0, 2), Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, cellCenter(t.get(), 0, 2), Qt::LeftButton);
+		QCOMPARE(t->selectedText(), QString("two\nthree"));
+	}
+
+	void shiftClickExtendsTheSelection() {
+		auto t = make("printf 'alpha beta gamma delta\n'; sleep 3");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("delta"), 3000);
+		doubleClick(t.get(), cellCenter(t.get(), 7, 0));
+		QCOMPARE(t->selectedText(), QString("beta"));
+		QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 50); // no third click
+
+		click(t.get(), cellCenter(t.get(), 13, 0), Qt::ShiftModifier); // the "m" of gamma
+		QCOMPARE(t->selectedText(), QString("beta gam"));
+		click(t.get(), cellCenter(t.get(), 2, 0), Qt::ShiftModifier); // before it: the start moves
+		QCOMPARE(t->selectedText(), QString("pha beta gam"));
+
+		// Shift+drag keeps the far end and follows the pointer.
+		mouse(t.get(), QEvent::MouseButtonPress, cellCenter(t.get(), 1, 0), Qt::LeftButton, Qt::ShiftModifier);
+		mouse(t.get(), QEvent::MouseMove, cellCenter(t.get(), 19, 0), Qt::LeftButton, Qt::ShiftModifier);
+		mouse(t.get(), QEvent::MouseButtonRelease, cellCenter(t.get(), 19, 0), Qt::LeftButton, Qt::ShiftModifier);
+		QCOMPARE(t->selectedText(), QString("mma del"));
+
+		// Without a selection, Shift+click is an ordinary click.
+		key(t.get(), Qt::Key_A, Qt::NoModifier, "a");
+		QVERIFY(!t->hasSelection());
+		click(t.get(), cellCenter(t.get(), 3, 0), Qt::ShiftModifier);
+		QVERIFY(!t->hasSelection());
+	}
+
+	void draggingPastTheTopScrollsIntoHistory() {
+		auto t = make("seq 1 200; sleep 10", 640, 320);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("200"), 3000);
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollbackCount() > 150, 3000);
+		QCOMPARE(t->scrollOffset(), 0);
+		const auto startLine = t->screenText().split('\n').value(3);
+		const auto start = cellCenter(t.get(), 2, 3);
+		mouse(t.get(), QEvent::MouseButtonPress, start, Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseMove, QPointF(start.x(), -3 * t->cellHeight()), Qt::LeftButton);
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollOffset() >= 10, 3000);
+		const auto above = QPointF(start.x(), -3 * t->cellHeight());
+		mouse(t.get(), QEvent::MouseButtonRelease, above, Qt::LeftButton);
+		const int offset = t->scrollOffset();
+		QTest::qWait(200);
+		QCOMPARE(t->scrollOffset(), offset); // stops when the button is let go
+		// The selection runs from the top of the view down to where the drag started.
+		const auto lines = t->selectedText().split('\n');
+		QVERIFY(lines.size() >= 13);
+		QVERIFY(!lines.last().isEmpty());
+		QVERIFY2(startLine.startsWith(lines.last()), qPrintable(lines.last() + " / " + startLine));
+		QCOMPARE(lines.size(), 4 + offset); // three rows above the press, plus every row scrolled in
+
+		// And back down past the bottom.
+		mouse(t.get(), QEvent::MouseButtonPress, cellCenter(t.get(), 1, 2), Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseMove, QPointF(start.x(), t->height() + 2 * t->cellHeight()), Qt::LeftButton);
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollOffset() == 0, 5000);
+		mouse(t.get(), QEvent::MouseButtonRelease, QPointF(start.x(), t->height() + 2 * t->cellHeight()), Qt::LeftButton);
+	}
+
+	void appsHearADoubleClickAsTwoClicks() {
+		// Two clicks are four SGR reports (press M, release m) of 9 bytes each.
+		auto t = make("printf '\033[?1000h\033[?1006h'; stty raw -echo; printf ready; head -c 36 | od -An -c; printf done; sleep 3", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QTest::qWait(100);
+		doubleClick(t.get(), cellCenter(t.get(), 2, 3));
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 3000);
+		const auto text = t->screenText();
+		QCOMPARE(text.count('M'), 2);
+		QCOMPARE(text.count('m'), 2);
 	}
 
 	void wheelScrollsHistory() {
