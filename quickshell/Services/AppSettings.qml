@@ -22,6 +22,7 @@ Singleton {
     readonly property string tabBar: config.tabBar
     readonly property string newTabDirectory: config.newTabDirectory
     readonly property string scrollbar: config.scrollbar
+    readonly property string confirmClose: config.confirmClose
     readonly property string findBarPosition: config.findBarPosition
     readonly property string allAction: config.allAction
     // action name -> list of key sequence strings (empty list = disabled)

@@ -6,6 +6,7 @@ import Quickshell
 import qs.DCommon.Common
 import qs.DCommon.Widgets
 import qs.Services
+import Starch.Console
 
 FloatingWindow {
     id: window
@@ -62,7 +63,7 @@ FloatingWindow {
 
     function focusTerminal() {
         Qt.callLater(() => {
-            if (!renameDialog.opened)
+            if (!renameDialog.opened && !closeDialog.opened)
                 currentPane?.restoreFocus();
         });
     }
@@ -105,33 +106,88 @@ FloatingWindow {
         selectTab((currentIndex + delta + tabs.count) % tabs.count);
     }
 
-    function closeTab(index) {
+    // Ends the app without asking again.
+    function quit() {
+        CloseGuard.armed = false;
+        Qt.quit();
+    }
+
+    // Removes a tab without asking; the last one takes the window with it.
+    function removeTab(index) {
         if (index < 0 || index >= tabs.count)
             return;
         tabs.remove(index);
         if (tabs.count === 0) {
-            Qt.quit();
+            quit();
             return;
         }
         selectTab(index < currentIndex ? currentIndex - 1 : Math.min(currentIndex, tabs.count - 1));
     }
 
+    function removeTabs(ids) {
+        const keep = tabs.get(currentIndex)?.tabId;
+        for (const id of ids)
+            removeTab(indexOfTab(id));
+        if (tabs.count > 0) {
+            const kept = indexOfTab(keep);
+            selectTab(kept >= 0 ? kept : currentIndex);
+        }
+    }
+
+    // settings.json "confirmClose": "never" closes right away, "running" (the default) asks when a
+    // command still runs in one of the tabs, "always" asks every time. `then` runs once it is settled.
+    function confirmClose(kind, ids, then) {
+        const mode = AppSettings.confirmClose;
+        if (mode === "never" || ids.length === 0) {
+            then();
+            return;
+        }
+        const lines = [];
+        for (const id of ids) {
+            const index = indexOfTab(id);
+            const commands = panes.itemAt(index)?.runningCommands() ?? [];
+            if (commands.length === 0)
+                continue;
+            const list = commands.join(", ");
+            lines.push(ids.length > 1 ? (tabTitle(index) || I18n.tr("Terminal", "tab title before the shell sets one")) + ": " + list : list);
+        }
+        if (mode === "running" && lines.length === 0) {
+            then();
+            return;
+        }
+        closeDialog.show(kind, lines, then);
+    }
+
+    function allTabIds() {
+        const ids = [];
+        for (let i = 0; i < tabs.count; i++)
+            ids.push(tabs.get(i).tabId);
+        return ids;
+    }
+
+    function closeTab(index) {
+        const id = tabs.get(index)?.tabId;
+        if (id === undefined)
+            return;
+        confirmClose(tabs.count === 1 ? "window" : "tab", [id], () => removeTab(indexOfTab(id)));
+    }
+
     // Closes every tab but the one at `keep`.
     function closeOthers(keep) {
         const id = tabs.get(keep)?.tabId;
-        for (let i = tabs.count - 1; i >= 0; i--) {
-            if (tabs.get(i).tabId !== id)
-                tabs.remove(i);
-        }
-        selectTab(0);
+        const ids = allTabIds().filter(other => other !== id);
+        confirmClose(ids.length > 1 ? "tabs" : "tab", ids, () => removeTabs(ids));
     }
 
     function closeToTheRight(index) {
-        const id = tabs.get(currentIndex).tabId;
-        for (let i = tabs.count - 1; i > index; i--)
-            tabs.remove(i);
-        const kept = indexOfTab(id);
-        selectTab(kept >= 0 ? kept : index);
+        const ids = allTabIds().slice(index + 1);
+        confirmClose(ids.length > 1 ? "tabs" : "tab", ids, () => removeTabs(ids));
+    }
+
+    function closeWindow() {
+        if (closeDialog.opened)
+            return;
+        confirmClose("window", allTabIds(), quit);
     }
 
     function renameTab(index) {
@@ -160,7 +216,21 @@ FloatingWindow {
     minimumSize: Qt.size(320, 200)
     color: DmsColors.terminalBackground
 
-    onClosed: Qt.quit()
+    onClosed: quit()
+
+    // The compositor's close goes through the same question as the close button.
+    Binding {
+        target: CloseGuard
+        property: "armed"
+        value: AppSettings.confirmClose !== "never"
+    }
+
+    Connections {
+        target: CloseGuard
+        function onCloseRequested() {
+            window.closeWindow();
+        }
+    }
     Component.onCompleted: addTab("")
 
     ListModel {
@@ -236,7 +306,7 @@ FloatingWindow {
             buttonsOnly: true
             buttonsDivider: true
             controls: windowControls
-            onCloseRequested: Qt.quit()
+            onCloseRequested: window.closeWindow()
         }
     }
 
@@ -250,7 +320,7 @@ FloatingWindow {
         visible: !window.showTabs
         controls: windowControls
         title: window.title
-        onCloseRequested: Qt.quit()
+        onCloseRequested: window.closeWindow()
     }
 
     // ---- terminals --------------------------------------------------------
@@ -295,7 +365,7 @@ FloatingWindow {
                         tabs.setProperty(i, "title", title);
                     window.refreshTitle();
                 }
-                onExited: window.closeTab(window.indexOfTab(tabId))
+                onExited: window.removeTab(window.indexOfTab(tabId))
                 onContextMenuRequested: (x, y) => {
                     const point = mapToItem(window.contentItem, x, y);
                     terminalMenu.openAt(point.x, point.y);
@@ -461,6 +531,14 @@ FloatingWindow {
 
     RenameTabDialog {
         id: renameDialog
+
+        anchors.fill: parent
+        z: 2000
+        onFinished: window.focusTerminal()
+    }
+
+    CloseConfirmDialog {
+        id: closeDialog
 
         anchors.fill: parent
         z: 2000

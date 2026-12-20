@@ -46,6 +46,9 @@ public:
 	// True when the started program owns the terminal and has nothing running in the
 	// foreground: for a shell, that means it sits at its prompt.
 	[[nodiscard]] bool idleInForeground() const;
+	// Names of the commands the child runs in the terminal's foreground, oldest first; empty
+	// while a shell waits at its prompt. Background jobs do not count.
+	[[nodiscard]] QStringList foregroundCommands() const;
 
 signals:
 	void finished(int exitCode);

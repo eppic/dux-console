@@ -6,6 +6,7 @@
 #include <QtQml/qqml.h>
 #include <dux-qt-runtime/dux_qt_runtime.h>
 
+#include "closeguard.hpp"
 #include "consolesettings.hpp"
 #include "terminalitem.hpp"
 
@@ -13,6 +14,9 @@ int main(int argc, char** argv) {
 	// Types are registered process-wide, before the runtime creates its engine.
 	qmlRegisterType<ConsoleSettings>("Starch.Console", 1, 0, "ConsoleSettings");
 	qmlRegisterType<TerminalItem>("Starch.Console", 1, 0, "TerminalView");
+	qmlRegisterSingletonType<CloseGuard>("Starch.Console", 1, 0, "CloseGuard", [](QQmlEngine*, QJSEngine*) -> QObject* {
+		return new CloseGuard();
+	});
 
 	// QML UI directory: $STARCH_CONSOLE_SHELL, then the installed copy next to the binary
 	// (<prefix>/share/starch-console/quickshell), then the source tree this was built from.

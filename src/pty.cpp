@@ -1,5 +1,6 @@
 #include "pty.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <cstdlib>
@@ -220,6 +221,50 @@ void Pty::reap() {
 
 void Pty::hangup() {
 	if (this->mPid > 0) ::kill(this->mPid, SIGHUP);
+}
+
+namespace {
+
+// Reads the name and process group from /proc/<pid>/stat; the name may hold spaces and parentheses.
+bool readStat(pid_t pid, QString* name, pid_t* group) {
+	QFile file(QStringLiteral("/proc/%1/stat").arg(pid));
+	if (!file.open(QIODevice::ReadOnly)) return false;
+	const auto stat = file.readAll();
+	const auto open = stat.indexOf('(');
+	const auto close = stat.lastIndexOf(')');
+	if (open < 0 || close < open) return false;
+	// after the name: state ppid pgrp ...
+	const auto fields = stat.mid(close + 2).split(' ');
+	if (fields.size() < 3) return false;
+	*name = QString::fromUtf8(stat.mid(open + 1, close - open - 1));
+	*group = static_cast<pid_t>(fields.at(2).toInt());
+	return true;
+}
+
+} // namespace
+
+QStringList Pty::foregroundCommands() const {
+	if (this->mFd < 0 || this->mPid <= 0) return {};
+	// With job control the shell hands the terminal to the job's process group; without it,
+	// commands stay in the shell's own group.
+	const pid_t foreground = tcgetpgrp(this->mFd);
+	const pid_t group = foreground > 0 ? foreground : this->mPid;
+
+	std::vector<pid_t> pids;
+	for (const auto& entry: QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+		bool ok = false;
+		const auto pid = static_cast<pid_t>(entry.toInt(&ok));
+		if (ok && pid != this->mPid && getpgid(pid) == group) pids.push_back(pid);
+	}
+	std::sort(pids.begin(), pids.end());
+
+	QStringList names;
+	for (const auto pid: pids) {
+		QString name;
+		pid_t statGroup = 0;
+		if (readStat(pid, &name, &statGroup) && statGroup == group && !names.contains(name)) names.append(name);
+	}
+	return names;
 }
 
 bool Pty::idleInForeground() const {

@@ -27,6 +27,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString tabBar READ tabBar NOTIFY changed)
 	Q_PROPERTY(QString newTabDirectory READ newTabDirectory NOTIFY changed)
 	Q_PROPERTY(QString scrollbar READ scrollbar NOTIFY changed)
+	Q_PROPERTY(QString confirmClose READ confirmClose NOTIFY changed)
 	Q_PROPERTY(QString findBarPosition READ findBarPosition NOTIFY changed)
 	Q_PROPERTY(QString allAction READ allAction NOTIFY changed)
 	Q_PROPERTY(QVariantMap keybinds READ keybinds NOTIFY changed)
@@ -45,6 +46,7 @@ public:
 		QString tabBar = QStringLiteral("multiple"); // multiple | always
 		QString newTabDirectory = QStringLiteral("active"); // active | home
 		QString scrollbar = QStringLiteral("auto"); // auto | always | never
+		QString confirmClose = QStringLiteral("running"); // never | running | always
 		// topLeft | topCenter | topRight | bottomLeft | bottomCenter | bottomRight
 		QString findBarPosition = QStringLiteral("topRight");
 		QString allAction = QStringLiteral("selectAndCopy"); // selectAndCopy | copy | select: what "all" in the menu and its key do
@@ -77,6 +79,7 @@ public:
 	[[nodiscard]] QString workingDirectory() const { return this->mValues.workingDirectory; }
 	[[nodiscard]] QString tabBar() const { return this->mValues.tabBar; }
 	[[nodiscard]] QString scrollbar() const { return this->mValues.scrollbar; }
+	[[nodiscard]] QString confirmClose() const { return this->mValues.confirmClose; }
 	[[nodiscard]] QString findBarPosition() const { return this->mValues.findBarPosition; }
 	[[nodiscard]] QString allAction() const { return this->mValues.allAction; }
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }

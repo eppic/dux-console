@@ -227,6 +227,31 @@ private slots:
 		QVERIFY(!t->screenText().contains("^L"));
 	}
 
+	void runningCommandsFollowTheForeground() {
+		auto t = make("exec bash --norc --noprofile -i", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("$"), 3000);
+		QCOMPARE(t->runningCommands(), QStringList());
+		t->sendText("sleep 30\r");
+		QTRY_COMPARE_WITH_TIMEOUT(t->runningCommands(), QStringList {"sleep"}, 3000);
+		t->sendText("\x03"); // Ctrl+C
+		QTRY_COMPARE_WITH_TIMEOUT(t->runningCommands(), QStringList(), 3000);
+	}
+
+	void runningCommandsLeaveBackgroundJobsOut() {
+		auto t = make("exec bash --norc --noprofile -i", 640, 100);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("$"), 3000);
+		t->sendText("sleep 30 & echo started\r");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("started"), 3000);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().trimmed().endsWith("$"), 3000);
+		QCOMPARE(t->runningCommands(), QStringList());
+		t->sendText("kill %1\r");
+	}
+
+	void runningCommandsCountAProgramThatIsNotAShell() {
+		auto t = make("exec sleep 30");
+		QTRY_COMPARE_WITH_TIMEOUT(t->runningCommands(), QStringList {"sleep"}, 3000);
+	}
+
 	void clearLeavesFullScreenAppsAlone() {
 		auto t = make("seq 1 100; printf '\\033[?1049hfull'; sleep 2", 640, 100);
 		QTRY_VERIFY_WITH_TIMEOUT(t->altScreen(), 3000);

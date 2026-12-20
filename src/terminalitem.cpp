@@ -757,15 +757,36 @@ void TerminalItem::copyAll() {
 // Like Ghostty's clear: history and screen go, the prompt stays. A shell waiting at its
 // prompt gets Ctrl+L and redraws the whole prompt itself; anything else keeps the
 // cursor's line, moved to the top. Full-screen apps own their screen, so nothing happens there.
+bool TerminalItem::runsShell() const {
+	static const QStringList shells = {"bash", "zsh", "fish", "nu", "elvish", "xonsh", "ksh", "mksh", "tcsh", "dash", "sh"};
+	return shells.contains(this->programName());
+}
+
+QString TerminalItem::programName() const {
+	if (this->mPty.pid() <= 0) return {};
+	return QFileInfo(QFileInfo(QStringLiteral("/proc/%1/exe").arg(this->mPty.pid())).symLinkTarget()).fileName();
+}
+
+QStringList TerminalItem::runningCommands() const {
+	if (!this->mPty.running()) return {};
+	auto commands = this->mPty.foregroundCommands();
+	if (!this->runsShell()) {
+		const auto program = this->programName();
+		if (!program.isEmpty()) {
+			commands.removeAll(program);
+			commands.prepend(program);
+		}
+	}
+	return commands;
+}
+
 void TerminalItem::clearScreen() {
 	const auto lock = this->lockTerminal();
 	if (this->altScreen()) return;
 	this->setScrollOffset(0);
 	this->clearSelection();
 
-	static const QStringList shells = {"bash", "zsh", "fish", "nu", "elvish", "xonsh", "ksh", "mksh", "tcsh"};
-	const auto exe = QFileInfo(QFileInfo(QStringLiteral("/proc/%1/exe").arg(this->mPty.pid())).symLinkTarget()).fileName();
-	const bool atPrompt = shells.contains(exe) && this->mPty.idleInForeground();
+	const bool atPrompt = this->runsShell() && this->mPty.idleInForeground();
 
 	QByteArray seq;
 	if (!atPrompt) {

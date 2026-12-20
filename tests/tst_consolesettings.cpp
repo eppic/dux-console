@@ -80,6 +80,17 @@ private slots:
 		QCOMPARE(v.newTabDirectory, QString("active"));
 	}
 
+	void confirmCloseModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.confirmClose, QString("running"));
+		QVERIFY(ConsoleSettings::parse(R"({"confirmClose": "never"})", v));
+		QCOMPARE(v.confirmClose, QString("never"));
+		QVERIFY(ConsoleSettings::parse(R"({"confirmClose": "always"})", v));
+		QCOMPARE(v.confirmClose, QString("always"));
+		QVERIFY(ConsoleSettings::parse(R"({"confirmClose": "sometimes"})", v));
+		QCOMPARE(v.confirmClose, QString("running"));
+	}
+
 	void scrollbarModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.scrollbar, QString("auto"));

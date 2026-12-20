@@ -128,6 +128,9 @@ public:
 	Q_INVOKABLE QString selectedText() const;
 	// Working directory of the shell, empty if it is not running.
 	Q_INVOKABLE QString currentDirectory() const;
+	// What closing this terminal would stop: the commands running in its foreground, led by
+	// the program itself when that is not a shell (a `command` such as btop). Empty at a prompt.
+	Q_INVOKABLE QStringList runningCommands() const;
 	Q_INVOKABLE void copySelection();
 	Q_INVOKABLE void pasteClipboard();
 	Q_INVOKABLE void sendText(const QString& text);
@@ -184,6 +187,8 @@ protected:
 	void wheelEvent(QWheelEvent* event) override;
 
 private:
+	[[nodiscard]] bool runsShell() const;
+	[[nodiscard]] QString programName() const;
 	// libghostty-vt callbacks
 	static void cbWritePty(GhosttyTerminal terminal, void* user, const uint8_t* data, size_t len);
 	static void cbBell(GhosttyTerminal terminal, void* user);

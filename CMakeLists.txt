@@ -18,6 +18,8 @@ set(STARCH_CONSOLE_SHELL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/quickshell"
 pkg_check_modules(GHOSTTY_VT REQUIRED IMPORTED_TARGET libghostty-vt)
 
 add_library(starch-console-core STATIC
+    src/closeguard.cpp
+    src/closeguard.hpp
     src/consolesettings.cpp
     src/consolesettings.hpp
     src/pty.cpp
