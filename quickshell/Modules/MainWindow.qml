@@ -590,9 +590,24 @@ FloatingWindow {
         title: (window.currentBell ? "\u2022 " : "") + window.title
         onCloseRequested: window.closeWindow()
 
-        // At the right it is one of the header's own buttons, before minimize.
         NewTabButton {
             side: "right"
+        }
+
+        // The line the tab bar's row has there too (buttonsDivider). Drawn here because the header's
+        // own one would come before the new tab button.
+        Item {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !plainHeader.compositorDecorated
+            width: Style.iconSizeSmall
+            height: Style.iconSizeSmall
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Style.outlineWidth
+                height: parent.height
+                color: Style.outlineVariant
+            }
         }
 
         // At the left, where the tabs begin.
