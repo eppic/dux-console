@@ -1213,6 +1213,41 @@ private slots:
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("1+r544E=" + QByteArray("xterm-256color").toHex().toUpper(), Qt::CaseInsensitive), 3000);
 	}
 
+	void answersWhetherItIsLightOrDark() {
+		// CSI ? 996 n is answered with CSI ? 997 ; 1 n (dark) or 2 (light), by the background.
+		const QString ask = "stty raw -echo; printf '\\033[?996n'; head -c 9 | tr -d '\\033'; sleep 5";
+		auto dark = make(ask);
+		QTRY_VERIFY_WITH_TIMEOUT(dark->screenText().contains("[?997;1n"), 3000);
+
+		auto light = std::make_unique<TestItem>();
+		light->setBackground(QColor("#f3f7f8"));
+		light->setArguments({"/bin/sh", "-c", ask});
+		light->setSize({640, 320});
+		light->complete();
+		light->start();
+		QTRY_VERIFY_WITH_TIMEOUT(light->screenText().contains("[?997;2n"), 3000);
+	}
+
+	void tellsProgramsWhenLightAndDarkChange() {
+		auto t = make("stty raw -echo; printf '\\033[?2031hready'; head -c 18 | tr -d '\\033'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QTest::qWait(100);
+		t->setBackground(QColor("#202020")); // still dark: nothing to tell
+		QTest::qWait(50);
+		t->setBackground(QColor("#f3f7f8"));
+		QTest::qWait(50);
+		t->setBackground(QColor("#0a0f10"));
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready[?997;2n[?997;1n"), 3000);
+	}
+
+	void staysQuietAboutLightAndDarkUnlessAsked() {
+		auto t = byteReader(1);
+		t->setBackground(QColor("#f3f7f8"));
+		QTest::qWait(50);
+		t->sendText("x");
+		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("78"), 3000);
+	}
+
 	void environmentIdentifiesTerminal() {
 		auto t = make("echo T=$TERM C=$COLORTERM; sleep 1");
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("T=xterm-256color C=truecolor"), 3000);

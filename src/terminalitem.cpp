@@ -66,6 +66,11 @@ QColor mix(const QColor& a, const QColor& b, qreal t) {
 	    static_cast<float>(a.blueF() + (b.blueF() - a.blueF()) * t));
 }
 
+GhosttyColorScheme schemeOf(const QColor& background) {
+	const auto luminance = 0.299 * background.redF() + 0.587 * background.greenF() + 0.114 * background.blueF();
+	return luminance > 0.5 ? GHOSTTY_COLOR_SCHEME_LIGHT : GHOSTTY_COLOR_SCHEME_DARK;
+}
+
 GhosttyMods modsOf(Qt::KeyboardModifiers m) {
 	GhosttyMods mods = 0;
 	if (m & Qt::ShiftModifier) mods |= GHOSTTY_MODS_SHIFT;
@@ -214,6 +219,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callback(&TerminalItem::cbTitleChanged));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SIZE, callback(&TerminalItem::cbSize));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, callback(&TerminalItem::cbRenderHold));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, callback(&TerminalItem::cbColorScheme));
 	const GhosttyString termName {reinterpret_cast<const uint8_t*>(TermName), std::strlen(TermName)};
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TERMINFO_NAME, &termName);
 	// History is limited by lines (scrollbackLines), not by memory.
@@ -470,8 +476,24 @@ void TerminalItem::applyColors() {
 	}
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette);
 
+	this->mColorScheme = schemeOf(this->mBackground);
+	// Colors change one after the other: programs hear of it when all of them are in place.
+	if (this->mColorScheme != this->mReportedScheme) QMetaObject::invokeMethod(this, &TerminalItem::reportColorScheme, Qt::QueuedConnection);
+
 	emit this->colorsChanged();
 	this->update();
+}
+
+void TerminalItem::reportColorScheme() {
+	const auto lock = this->lockTerminal();
+	if (this->mColorScheme == this->mReportedScheme) return;
+	this->mReportedScheme = this->mColorScheme;
+	if (!this->modeEnabled(GHOSTTY_MODE_REPORT_COLOR_SCHEME)) return;
+	uint8_t buf[16];
+	size_t written = 0;
+	if (ghostty_color_scheme_report_encode(this->mColorScheme, buf, sizeof(buf), &written) == GHOSTTY_SUCCESS) {
+		this->mPty.write(QByteArray(reinterpret_cast<const char*>(buf), static_cast<qsizetype>(written)));
+	}
 }
 
 void TerminalItem::applyCursorDefaults() {
@@ -731,6 +753,13 @@ bool TerminalItem::cbSize(GhosttyTerminal /*terminal*/, void* user, GhosttySizeR
 	out->columns = static_cast<uint16_t>(self->mCols);
 	out->cell_width = static_cast<uint32_t>(self->mCellW);
 	out->cell_height = static_cast<uint32_t>(self->mCellH);
+	return true;
+}
+
+bool TerminalItem::cbColorScheme(GhosttyTerminal /*terminal*/, void* user, GhosttyColorScheme* out) {
+	auto* self = static_cast<TerminalItem*>(user);
+	const auto lock = self->lockTerminal();
+	*out = self->mColorScheme;
 	return true;
 }
 

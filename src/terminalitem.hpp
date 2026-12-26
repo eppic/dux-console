@@ -249,6 +249,7 @@ private:
 	static void cbBell(GhosttyTerminal terminal, void* user);
 	static void cbTitleChanged(GhosttyTerminal terminal, void* user);
 	static bool cbSize(GhosttyTerminal terminal, void* user, GhosttySizeReportSize* out);
+	static bool cbColorScheme(GhosttyTerminal terminal, void* user, GhosttyColorScheme* out);
 	static void cbRenderHold(GhosttyTerminal terminal, void* user, bool held);
 
 	// Reader thread: one chunk of output.
@@ -265,6 +266,8 @@ private:
 	void onHoldTimeout();
 	void updateFont();
 	void applyColors();
+	// Tells a program that asked to hear of it (mode 2031) that light and dark changed.
+	void reportColorScheme();
 	void applyCursorDefaults();
 	void applyScrollbackLimit();
 	void recalcGrid();
@@ -425,6 +428,9 @@ private:
 	QColor mSelectionColor {0x4e, 0xad, 0xc3};
 	QColor mSelectionText {0xeb, 0xee, 0xf0};
 	QVariantList mPaletteVar;
+	// Light or dark, by the background; guarded by mTermLock.
+	GhosttyColorScheme mColorScheme = GHOSTTY_COLOR_SCHEME_DARK;
+	GhosttyColorScheme mReportedScheme = GHOSTTY_COLOR_SCHEME_DARK; // last told or announced (UI thread)
 	QColor mMatchColor {0x63, 0x3b, 0x48};
 	QColor mMatchText {0xff, 0xd8, 0xe4};
 	QColor mCurrentMatchColor {0xef, 0xb8, 0xc8};
