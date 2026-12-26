@@ -180,6 +180,17 @@ private slots:
 		QCOMPARE(v.linkClick, QString("ctrl"));
 	}
 
+	void scrollbackMemoryLimit() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.scrollbackMemory, 200);
+		QVERIFY(ConsoleSettings::parse(R"({"scrollbackMemory": 0})", v));
+		QCOMPARE(v.scrollbackMemory, 0);
+		QStringList problems;
+		QVERIFY(ConsoleSettings::parse(R"({"scrollbackMemory": -1})", v, nullptr, &problems));
+		QCOMPARE(v.scrollbackMemory, 200);
+		QCOMPARE(problems.size(), 1);
+	}
+
 	void mouseShiftCaptureModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.mouseShiftCapture, QString("app"));

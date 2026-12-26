@@ -15,6 +15,7 @@ Singleton {
     readonly property string cursorStyle: config.cursorStyle
     readonly property bool cursorBlink: config.cursorBlink
     readonly property int scrollbackLines: config.scrollbackLines
+    readonly property int scrollbackMemory: config.scrollbackMemory
     readonly property int paddingX: config.paddingX
     readonly property int paddingY: config.paddingY
     readonly property string command: config.command

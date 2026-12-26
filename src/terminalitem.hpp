@@ -27,6 +27,9 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY cursorStyleChanged)
 	Q_PROPERTY(bool cursorBlink READ cursorBlink WRITE setCursorBlink NOTIFY cursorBlinkChanged)
 	Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY scrollbackLinesChanged)
+	// Megabytes of history kept at most, counted uncompressed; 0 means no limit. Works next to
+	// scrollbackLines: whichever is reached first drops the oldest lines.
+	Q_PROPERTY(int scrollbackMemory READ scrollbackMemory WRITE setScrollbackMemory NOTIFY scrollbackMemoryChanged)
 	Q_PROPERTY(int paddingX READ paddingX WRITE setPaddingX NOTIFY paddingChanged)
 	Q_PROPERTY(int paddingY READ paddingY WRITE setPaddingY NOTIFY paddingChanged)
 	Q_PROPERTY(QColor foreground READ foreground WRITE setForeground NOTIFY colorsChanged)
@@ -109,6 +112,10 @@ public:
 	void setCursorBlink(bool v);
 	[[nodiscard]] int scrollbackLines() const { return this->mScrollbackMax; }
 	void setScrollbackLines(int v);
+	[[nodiscard]] int scrollbackMemory() const { return this->mScrollbackMemory; }
+	void setScrollbackMemory(int v);
+	// Bytes of memory the screen and its history take right now. For tests and tooling.
+	[[nodiscard]] uint64_t memoryUsage() const;
 	[[nodiscard]] int paddingX() const { return this->mPaddingX; }
 	void setPaddingX(int v);
 	[[nodiscard]] int paddingY() const { return this->mPaddingY; }
@@ -198,6 +205,7 @@ signals:
 	void cursorStyleChanged();
 	void cursorBlinkChanged();
 	void scrollbackLinesChanged();
+	void scrollbackMemoryChanged();
 	void paddingChanged();
 	void colorsChanged();
 	void commandChanged();
@@ -277,6 +285,10 @@ private:
 	void ensureStarted(bool force = false);
 	[[nodiscard]] bool windowShown() const;
 	void refreshScrollState();
+	// History is compressed in small steps once nothing wrote or read it for a moment (as Ghostty
+	// does); reading compressed history unpacks it by itself.
+	void historyUsed() const { this->mCompress.start(CompressIdleMs); }
+	void compressStep();
 	void scheduleScrollChanged();
 	void clearSelection();
 	void setSelection(const GhosttySelection& selection);
@@ -469,7 +481,11 @@ private:
 	QPointer<QQuickWindow> mWatchedWindow;
 	bool mComplete = false;
 
+	static constexpr int CompressIdleMs = 250;
+	static constexpr int CompressStepMs = 1;
+	mutable QTimer mCompress;
 	int mScrollbackMax = 10000;
+	int mScrollbackMemory = 200;
 	int mCachedScrollback = 0;
 	int mCachedOffset = 0;
 	bool mCachedAlt = false;

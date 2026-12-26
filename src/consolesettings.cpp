@@ -167,6 +167,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("cursorStyle", {"block", "bar", "underline"}, v.cursorStyle);
 	r.flag("cursorBlink", v.cursorBlink);
 	r.number("scrollbackLines", 0, 1000000, v.scrollbackLines);
+	r.number("scrollbackMemory", 0, 1000000, v.scrollbackMemory);
 	r.number("paddingX", 0, 1000, v.paddingX);
 	r.number("paddingY", 0, 1000, v.paddingY);
 	r.choice("tabBar", {"always", "multiple"}, v.tabBar);

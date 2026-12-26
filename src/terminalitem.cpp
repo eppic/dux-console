@@ -222,9 +222,6 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, callback(&TerminalItem::cbColorScheme));
 	const GhosttyString termName {reinterpret_cast<const uint8_t*>(TermName), std::strlen(TermName)};
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TERMINFO_NAME, &termName);
-	// History is limited by lines (scrollbackLines), not by memory.
-	const size_t unlimited = SIZE_MAX;
-	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &unlimited);
 	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, this->mBasePalette);
 
 	ghostty_render_state_new(nullptr, &this->mRender);
@@ -252,6 +249,8 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->mStartFallback.setSingleShot(true);
 	this->mStartFallback.setInterval(StartFallbackMs);
 	QObject::connect(&this->mStartFallback, &QTimer::timeout, this, [this] { this->ensureStarted(true); });
+	this->mCompress.setSingleShot(true);
+	QObject::connect(&this->mCompress, &QTimer::timeout, this, &TerminalItem::compressStep);
 	this->mHoldTimeout.setSingleShot(true);
 	this->mHoldTimeout.setInterval(HoldTimeoutMs);
 	QObject::connect(&this->mHoldTimeout, &QTimer::timeout, this, &TerminalItem::onHoldTimeout);
@@ -345,6 +344,37 @@ void TerminalItem::setScrollbackLines(int v) {
 	this->setScrollOffset(this->scrollOffset());
 	this->refreshScrollState();
 	emit this->scrollbackLinesChanged();
+}
+
+void TerminalItem::setScrollbackMemory(int v) {
+	v = std::max(0, v);
+	if (v == this->mScrollbackMemory) return;
+	this->mScrollbackMemory = v;
+	this->applyScrollbackLimit();
+	this->setScrollOffset(this->scrollOffset());
+	this->refreshScrollState();
+	emit this->scrollbackMemoryChanged();
+}
+
+uint64_t TerminalItem::memoryUsage() const {
+	const auto lock = this->lockTerminal();
+	auto usage = GHOSTTY_INIT_SIZED(GhosttyTerminalMemoryUsage);
+	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MEMORY_USAGE, &usage);
+	return usage.primary_resident_bytes + usage.alternate_resident_bytes;
+}
+
+void TerminalItem::compressStep() {
+	// Never waits for the reader: when it is busy there is output, and this is not the time.
+	const std::unique_lock lock(this->mTermLock, std::try_to_lock);
+	if (!lock.owns_lock()) {
+		this->historyUsed();
+		return;
+	}
+	auto result = GHOSTTY_TERMINAL_COMPRESSION_RESULT_COMPLETE;
+	if (ghostty_terminal_compress(this->mTerm, GHOSTTY_TERMINAL_COMPRESSION_MODE_INCREMENTAL, &result) == GHOSTTY_SUCCESS
+	    && result == GHOSTTY_TERMINAL_COMPRESSION_RESULT_PENDING) {
+		this->mCompress.start(CompressStepMs);
+	}
 }
 
 void TerminalItem::setPaddingX(int v) {
@@ -511,6 +541,8 @@ void TerminalItem::applyScrollbackLimit() {
 	const auto lock = this->lockTerminal();
 	const auto lines = static_cast<size_t>(this->mScrollbackMax);
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines);
+	const size_t bytes = this->mScrollbackMemory == 0 ? SIZE_MAX : static_cast<size_t>(this->mScrollbackMemory) * 1000 * 1000;
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &bytes);
 	this->mGeneration++;
 }
 
@@ -818,6 +850,7 @@ void TerminalItem::setScrollOffset(int v) {
 	target.value.row = static_cast<size_t>(this->historyRows() - v);
 	ghostty_terminal_scroll_viewport(this->mTerm, target);
 	this->mCachedOffset = this->scrollOffset();
+	this->historyUsed();
 	if (this->mPointerInside) this->updateHoveredLink();
 	this->update();
 	emit this->scrollChanged();
@@ -826,6 +859,7 @@ void TerminalItem::setScrollOffset(int v) {
 // Called after the terminal changed: QML hears about history, offset and screen changes.
 void TerminalItem::refreshScrollState() {
 	const auto lock = this->lockTerminal();
+	this->historyUsed();
 	const bool alt = this->altScreen();
 	bool changed = false;
 	if (alt != this->mCachedAlt) {
@@ -893,6 +927,7 @@ QString TerminalItem::screenText() const {
 
 QString TerminalItem::formatSelection(const GhosttySelection& selection) const {
 	const auto lock = this->lockTerminal();
+	this->historyUsed();
 	if (ghostty_formatter_set(this->mFormatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection) != GHOSTTY_SUCCESS) return {};
 	uint8_t* buf = nullptr;
 	size_t len = 0;
@@ -2098,6 +2133,7 @@ void TerminalItem::readSearchText() {
 	const uint64_t generation = this->mGeneration.load();
 	if (generation == this->mSearchTextGeneration) return;
 	this->mSearchTextGeneration = generation;
+	this->historyUsed();
 	this->mSearchText.clear();
 	this->mSearchCells.clear();
 

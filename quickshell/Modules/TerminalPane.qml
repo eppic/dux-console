@@ -23,6 +23,7 @@ TerminalView {
     cursorStyle: AppSettings.cursorStyle
     cursorBlink: AppSettings.cursorBlink
     scrollbackLines: AppSettings.scrollbackLines
+    scrollbackMemory: AppSettings.scrollbackMemory
     paddingX: AppSettings.paddingX
     paddingY: AppSettings.paddingY
     linkClick: AppSettings.linkClick

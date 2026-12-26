@@ -654,6 +654,62 @@ private slots:
 		QCOMPARE(item->scrollbackCount(), 50);
 	}
 
+	void historyIsCappedByMemory() {
+		auto t = std::make_unique<TestItem>();
+		t->setScrollbackLines(1000000);
+		t->setScrollbackMemory(2);
+		t->setArguments({"/bin/sh", "-c", "seq 1 30000; echo done; sleep 5"});
+		t->setSize({640, 320});
+		t->complete();
+		t->start();
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 5000);
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollbackCount() > 100, 1000);
+		QVERIFY(t->scrollbackCount() < 20000);
+		QVERIFY(t->memoryUsage() < 4000000);
+	}
+
+	void historyWithoutAMemoryLimit() {
+		auto t = std::make_unique<TestItem>();
+		t->setScrollbackLines(1000000);
+		t->setScrollbackMemory(0);
+		t->setArguments({"/bin/sh", "-c", "seq 1 30000; echo done; sleep 5"});
+		t->setSize({640, 320});
+		t->complete();
+		t->start();
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 5000);
+		QVERIFY(t->scrollbackCount() > 29000);
+	}
+
+	void idleHistoryIsCompressedAndStaysReadable() {
+		auto t = make("seq 1 9000; echo done; read x; seq 1 10; echo more; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 3000);
+		const auto full = t->memoryUsage();
+		QVERIFY(full > 3000000);
+		QTRY_VERIFY_WITH_TIMEOUT(t->memoryUsage() < full / 3, 3000);
+
+		// Searching reads all of it, and unpacks it for that; then it is packed again.
+		t->search("4321", false, true, false);
+		QCOMPARE(t->searchMatchCount(), 1);
+		QVERIFY(t->memoryUsage() > full / 2);
+		QTRY_VERIFY_WITH_TIMEOUT(t->memoryUsage() < full / 3, 3000);
+		t->endSearch();
+
+		// Copying everything: nothing is missing.
+		t->copyAll();
+		const auto lines = QGuiApplication::clipboard()->text().split('\n');
+		QCOMPARE(lines.at(0), QString("1"));
+		QCOMPARE(lines.at(8999), QString("9000"));
+		QTRY_VERIFY_WITH_TIMEOUT(t->memoryUsage() < full / 3, 3000);
+
+		// Scrolled up to the oldest line, and new output after that.
+		t->setScrollOffset(t->scrollbackCount());
+		const auto top = paintedAt(t.get(), 0, 0);
+		QVERIFY(top.isValid());
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("more"), 3000);
+		QTRY_VERIFY_WITH_TIMEOUT(t->memoryUsage() < full / 3, 3000);
+	}
+
 	void leavingFullScreenRestoresTheMainScreen() {
 		auto t = make("printf 'main text'; printf '\\033[?1049h\\033[2Jfull screen'; sleep 1; printf '\\033[?1049l'; sleep 3");
 		QTRY_VERIFY_WITH_TIMEOUT(t->altScreen() && t->screenText().contains("full screen"), 3000);
