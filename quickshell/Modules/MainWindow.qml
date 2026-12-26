@@ -66,6 +66,11 @@ FloatingWindow {
         return AppSettings.keybinds[action]?.[0] ?? "";
     }
 
+    readonly property string newTabTooltip: {
+        const label = I18n.tr("New Tab", "tooltip on the button opening a new tab");
+        return hint("newTab") !== "" ? `${label} (${hint("newTab")})` : label;
+    }
+
     // A menu that closes hands the keyboard back, except to a dialog it just opened.
     // settings.json "allAction": mark everything, copy everything, or both (the default).
     function allAction() {
@@ -530,6 +535,7 @@ FloatingWindow {
                     })
             onActivated: index => window.selectTab(index)
             onCloseRequested: index => window.closeTab(index)
+            addTooltip: window.newTabTooltip
             onAddRequested: window.newTab()
             onMoveRequested: (from, to) => window.moveTab(from, to)
             onContextMenuRequested: (index, item, at) => {
@@ -567,6 +573,23 @@ FloatingWindow {
         // The same mark as on a tab.
         title: (window.currentBell ? "\u2022 " : "") + window.title
         onCloseRequested: window.closeWindow()
+
+        // The tab bar's own button, for as long as there is no tab bar; at the left, where tabs begin.
+        // Not without a title row (the compositor draws the title then).
+        DActionButton {
+            parent: plainHeader
+            anchors.left: parent.left
+            anchors.leftMargin: Style.spacingS
+            y: plainHeader.verticalPadding + (Style.windowButtonSize - height) / 2
+            visible: !plainHeader.collapsed
+            focusPolicy: Qt.TabFocus
+            buttonSize: Style.buttonHeightXS
+            iconName: "add"
+            iconSize: Style.iconSizeMedium
+            iconColor: Style.onSurfaceVariant
+            tooltipText: window.newTabTooltip
+            onClicked: window.newTab()
+        }
     }
 
     ConfigBar {
