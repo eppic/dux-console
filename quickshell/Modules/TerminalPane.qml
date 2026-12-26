@@ -57,6 +57,10 @@ TerminalView {
         zoomHint.show();
     }
 
+    function showCopied() {
+        copyHint.show();
+    }
+
     // Back to where the keyboard was in this tab: the find field or the terminal.
     function restoreFocus() {
         if (findBar.opened && findBar.fieldFocused)
@@ -98,6 +102,10 @@ TerminalView {
         anchors.left: parent.left
         anchors.right: parent.right
         terminal: pane
+    }
+
+    CopyHint {
+        id: copyHint
     }
 
     ZoomHint {

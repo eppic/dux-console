@@ -586,6 +586,8 @@ FloatingWindow {
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onControlReleased: window.endTabCycle()
                 sharedZoom: window.zoom
+                // Shown in the tab on screen, also when a program in another one copied.
+                onCopied: window.currentPane?.showCopied()
                 onZoomRequested: steps => window.zoomStep(steps)
                 onContextMenuRequested: (x, y) => {
                     terminalMenu.link = linkAt(x, y);
@@ -637,6 +639,7 @@ FloatingWindow {
                 const path = tabMenu.path;
                 tabMenu.close();
                 Quickshell.clipboardText = path;
+                window.currentPane?.showCopied();
             }
         }
 
@@ -709,6 +712,7 @@ FloatingWindow {
                 const link = terminalMenu.link;
                 terminalMenu.close();
                 Quickshell.clipboardText = link;
+                window.currentPane?.showCopied();
             }
         }
 

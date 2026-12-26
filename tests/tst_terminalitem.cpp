@@ -775,6 +775,22 @@ private slots:
 		QTRY_COMPARE_WITH_TIMEOUT(QGuiApplication::clipboard()->text(), QString::fromUtf8("grüße\nline 2"), 3000);
 	}
 
+	void tellsWhenSomethingWasCopied() {
+		auto t = make("read x; printf '\\033]52;p;aGk=\\a\\033]52;c;aGk=\\adone'; sleep 5");
+		QSignalSpy copied(t.get(), &TerminalItem::copied);
+		t->copySelection(); // nothing selected
+		QCOMPARE(copied.count(), 0);
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(copied.count(), 1, 1000); // not for the middle-click selection
+		t->selectAll();
+		QCOMPARE(copied.count(), 1);
+		t->copySelection();
+		QCOMPARE(copied.count(), 2);
+		t->copyAll();
+		QCOMPARE(copied.count(), 3);
+	}
+
 	void programsCopyALot() {
 		QGuiApplication::clipboard()->setText("before");
 		auto t = make("printf '\\033]52;c;'; seq 1 60000 | base64 -w0; printf '\\033\\\\'; sleep 5");

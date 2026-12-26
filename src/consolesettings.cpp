@@ -183,6 +183,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("zoomScope", {"tab", "window", "all"}, v.zoomScope);
 	r.flag("zoomWheel", v.zoomWheel);
 	r.flag("zoomHint", v.zoomHint);
+	r.flag("copyHint", v.copyHint);
 	r.flag("linkUnderlineAll", v.linkUnderlineAll);
 	r.choice("newTabPosition", {"next", "end"}, v.newTabPosition);
 	r.choice("tabSwitch", {"order", "recent"}, v.tabSwitch);

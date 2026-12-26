@@ -2,7 +2,7 @@ import QtQuick
 import qs.DCommon.Common
 import qs.DCommon.Widgets
 
-// A small tooltip-styled label in a corner of the terminal (link target, zoom level).
+// A small tooltip-styled label at the edge of the terminal (link target, zoom level, copied).
 Rectangle {
     id: root
 
@@ -11,6 +11,7 @@ Rectangle {
     // The scrollbar runs along the right edge; hints there keep clear of it.
     readonly property real leftX: margin
     readonly property real rightX: parent.width - width - Style.spacingL
+    readonly property real centerX: Math.round((parent.width - width) / 2)
     readonly property real bottomY: parent.height - height - margin
 
     width: Math.min(label.implicitWidth + Style.spacingS * 2, parent.width - margin - Style.spacingL)

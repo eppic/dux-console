@@ -180,6 +180,13 @@ private slots:
 		QCOMPARE(v.linkClick, QString("ctrl"));
 	}
 
+	void copyHintFlag() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.copyHint);
+		QVERIFY(ConsoleSettings::parse(R"({"copyHint": false})", v));
+		QVERIFY(!v.copyHint);
+	}
+
 	void programClipboardModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.programClipboard, QString("write"));

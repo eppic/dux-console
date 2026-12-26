@@ -245,6 +245,8 @@ signals:
 	void mouseShiftCaptureChanged();
 	void keepOpenChanged();
 	void programClipboardChanged();
+	// Text went to the clipboard (not the middle-click selection), from the user or the program.
+	void copied();
 	void endedChanged();
 	// Tab or an arrow key in a kept terminal: to the first (1) or last (-1) button beside it.
 	void endActionsRequested(int direction);

@@ -940,9 +940,10 @@ void TerminalItem::cbClipboardWrite(GhosttyTerminal /*terminal*/, void* user, co
 	// Emptying the clipboard is refused: what the user copied would be gone without a trace.
 	if (!text.isEmpty()) {
 		const auto mode = clipboardMode(write->location);
-		QMetaObject::invokeMethod(self, [text, mode] {
+		QMetaObject::invokeMethod(self, [self, text, mode] {
 			auto* clipboard = QGuiApplication::clipboard();
 			if (mode == QClipboard::Clipboard || clipboard->supportsSelection()) clipboard->setText(text, mode);
+			if (mode == QClipboard::Clipboard) emit self->copied();
 		}, Qt::QueuedConnection);
 		reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS;
 	} else if (write->contents_len == 0) {
@@ -1212,7 +1213,9 @@ void TerminalItem::copyAll() {
 	GhosttySelection selection {};
 	if (!this->allSelection(&selection)) return;
 	const auto text = this->formatSelection(selection);
+	if (text.isEmpty()) return;
 	QGuiApplication::clipboard()->setText(text);
+	emit this->copied();
 }
 
 // Like Ghostty's clear: history and screen go, the prompt stays. A shell waiting at its
@@ -1270,6 +1273,7 @@ void TerminalItem::copySelection() {
 	const auto text = this->selectedText();
 	if (text.isEmpty()) return;
 	QGuiApplication::clipboard()->setText(text);
+	emit this->copied();
 }
 
 bool TerminalItem::modeEnabled(GhosttyMode mode) const {
