@@ -34,6 +34,7 @@ constexpr int MarkResolution = 1024; // marks closer than this part of the bar a
 constexpr int MaxLinkRows = 20;       // how far up and down a link is followed across wrapped rows
 
 constexpr int StartFallbackMs = 1000;
+constexpr int HoldTimeoutMs = 1000; // a program that holds the screen longer than this lost track of it
 constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
 // Set on a window once it was shown: terminals added to it later start right away.
 constexpr const char* WindowShownProperty = "starchConsoleShown";
@@ -172,6 +173,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_BELL, callback(&TerminalItem::cbBell));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callback(&TerminalItem::cbTitleChanged));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SIZE, callback(&TerminalItem::cbSize));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, callback(&TerminalItem::cbRenderHold));
 	// History is limited by lines (scrollbackLines), not by memory.
 	const size_t unlimited = SIZE_MAX;
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &unlimited);
@@ -202,6 +204,9 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->mStartFallback.setSingleShot(true);
 	this->mStartFallback.setInterval(StartFallbackMs);
 	QObject::connect(&this->mStartFallback, &QTimer::timeout, this, [this] { this->ensureStarted(true); });
+	this->mHoldTimeout.setSingleShot(true);
+	this->mHoldTimeout.setInterval(HoldTimeoutMs);
+	QObject::connect(&this->mHoldTimeout, &QTimer::timeout, this, &TerminalItem::onHoldTimeout);
 	this->mDirectoryCheck.setSingleShot(true);
 	this->mDirectoryCheck.setInterval(DirectoryCheckMs);
 	QObject::connect(&this->mDirectoryCheck, &QTimer::timeout, this, &TerminalItem::checkDirectory);
@@ -595,11 +600,38 @@ void TerminalItem::onPtyOutput(const char* data, size_t len) {
 
 void TerminalItem::onOutputParsed() {
 	this->mOutputPending = false;
-	this->mBlinkOn = true;
+	bool held = false;
+	bool fresh = false;
+	{
+		const auto lock = this->lockTerminal();
+		held = this->mHeld;
+		fresh = std::exchange(this->mFrameFresh, false);
+		if (!held) {
+			this->mHoldTimeout.stop();
+		} else if (this->mTimedHold != this->mHoldCount) {
+			this->mTimedHold = this->mHoldCount;
+			this->mHoldTimeout.start();
+		}
+	}
 	this->refreshScrollState();
 	this->terminalChanged();
 	if (this->mPointerInside) this->updateHoveredLink();
 	if (!this->mDirectoryCheck.isActive()) this->mDirectoryCheck.start();
+	if (held && !fresh) return; // nothing new to show before the program finished its frame
+	this->mBlinkOn = true;
+	this->update();
+}
+
+// The program never finished its frame (it crashed, say): show what there is.
+void TerminalItem::onHoldTimeout() {
+	{
+		const auto lock = this->lockTerminal();
+		if (!this->mHeld || this->mTimedHold != this->mHoldCount) return;
+		// Turned off, so that the next program can hold the screen again. Does not call back.
+		const GhosttyTerminalModeConfig off {GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, false};
+		ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_MODE, &off);
+		this->mHeld = false;
+	}
 	this->update();
 }
 
@@ -650,6 +682,21 @@ bool TerminalItem::cbSize(GhosttyTerminal /*terminal*/, void* user, GhosttySizeR
 	out->cell_width = static_cast<uint32_t>(self->mCellW);
 	out->cell_height = static_cast<uint32_t>(self->mCellH);
 	return true;
+}
+
+void TerminalItem::cbRenderHold(GhosttyTerminal /*terminal*/, void* user, bool held) {
+	auto* self = static_cast<TerminalItem*>(user);
+	const auto lock = self->lockTerminal();
+	if (held) {
+		// The screen is complete right now. One chunk of output can end a frame and begin the
+		// next, so this may be the only chance to see it.
+		const std::lock_guard frame(self->mFrameLock);
+		self->beginFrame();
+		ghostty_render_state_end_update(self->mRender);
+		self->mFrameFresh = true;
+		self->mHoldCount++;
+	}
+	self->mHeld = held;
 }
 
 // ---- scrolling ----------------------------------------------------------------
@@ -951,25 +998,29 @@ void TerminalItem::pasteClipboard() {
 
 // ---- painting ---------------------------------------------------------------
 
+void TerminalItem::beginFrame() {
+	ghostty_render_state_begin_update(this->mRender, this->mTerm);
+	this->mFrameTop = static_cast<int>(this->scrollbar().offset);
+}
+
 void TerminalItem::paint(QPainter* p) {
-	int viewTop = 0;
-	int shift = 0;
-	bool showMatches = false;
-	std::vector<Link> links; // underlined
-	int linkTop = 0;
 	const bool allLinks = this->mAllLinksShown;
+	std::unique_lock frame(this->mFrameLock, std::defer_lock);
 	{
 		const auto lock = this->lockTerminal();
-		ghostty_render_state_begin_update(this->mRender, this->mTerm);
-		if (allLinks) links = this->visibleUrls();
-		if (this->mHoverLink.valid()) links.push_back(this->mHoverLink);
-		if (!links.empty()) linkTop = static_cast<int>(this->scrollbar().offset);
-		if (!this->mMatches.empty() && !this->altScreen() && this->searchShift(&shift)) {
-			viewTop = static_cast<int>(this->scrollbar().offset);
-			showMatches = true;
+		frame.lock();
+		// While the program is in the middle of a frame, the last complete one is painted again.
+		if (!this->mHeld) {
+			this->beginFrame();
+			this->mFrameLinks.clear();
+			if (allLinks) this->mFrameLinks = this->visibleUrls(); // underlined
+			if (this->mHoverLink.valid()) this->mFrameLinks.push_back(this->mHoverLink);
+			this->mFrameShowsMatches = !this->mMatches.empty() && !this->altScreen() && this->searchShift(&this->mFrameShift);
 		}
 	}
 	ghostty_render_state_end_update(this->mRender);
+	const int top = this->mFrameTop;
+	const int shift = this->mFrameShift;
 	// First match that ends on or after a screen row; mMatches is ordered and does not overlap.
 	auto firstMatchFrom = [this, shift](int y) {
 		return std::lower_bound(this->mMatches.begin(), this->mMatches.end(), y, [shift](const SearchMatch& m, int row) {
@@ -1053,8 +1104,8 @@ void TerminalItem::paint(QPainter* p) {
 		for (; c < this->mCols; c++) row[static_cast<size_t>(c)] = Cell {{}, defaultFg, defaultBg, {}, 1, false};
 
 		// search matches; a selection stays on top
-		if (showMatches) {
-			const int sy = viewTop + r;
+		if (this->mFrameShowsMatches) {
+			const int sy = top + r;
 			for (auto it = firstMatchFrom(sy); it != this->mMatches.end() && it->startY + shift <= sy; ++it) {
 				const bool current = it - this->mMatches.begin() == this->mCurrentMatch;
 				const int from = it->startY + shift == sy ? it->startX : 0;
@@ -1068,8 +1119,8 @@ void TerminalItem::paint(QPainter* p) {
 			}
 		}
 
-		for (const auto& link: links) {
-			const int sy = linkTop + r;
+		for (const auto& link: this->mFrameLinks) {
+			const int sy = top + r;
 			if (sy >= link.startY && sy <= link.endY) {
 				const int from = sy == link.startY ? link.startX : 0;
 				const int to = sy == link.endY ? std::min(link.endX, this->mCols - 1) : this->mCols - 1;

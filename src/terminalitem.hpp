@@ -243,6 +243,7 @@ private:
 	static void cbBell(GhosttyTerminal terminal, void* user);
 	static void cbTitleChanged(GhosttyTerminal terminal, void* user);
 	static bool cbSize(GhosttyTerminal terminal, void* user, GhosttySizeReportSize* out);
+	static void cbRenderHold(GhosttyTerminal terminal, void* user, bool held);
 
 	// Reader thread: one chunk of output.
 	void onPtyOutput(const char* data, size_t len);
@@ -252,6 +253,10 @@ private:
 	[[nodiscard]] std::unique_lock<std::recursive_mutex> lockTerminal() const {
 		return std::unique_lock(this->mTermLock);
 	}
+	// Copies the terminal's screen for painting; needs mTermLock and mFrameLock, and
+	// ghostty_render_state_end_update before the copy is read.
+	void beginFrame();
+	void onHoldTimeout();
 	void updateFont();
 	void applyColors();
 	void applyCursorDefaults();
@@ -365,7 +370,19 @@ private:
 	mutable std::recursive_mutex mTermLock;
 	std::atomic<bool> mOutputPending = false;
 	GhosttyTerminal mTerm = nullptr;
+
+	// Synchronized output (mode 2026): while a program holds the screen, painting repeats the last
+	// complete frame, which is copied when the hold begins. Guarded by mTermLock.
+	bool mHeld = false;
+	uint64_t mHoldCount = 0;  // tells holds apart
+	bool mFrameFresh = false; // a frame was copied that the UI has not heard of yet
+	uint64_t mTimedHold = 0;  // the hold mHoldTimeout runs for (UI thread)
+	QTimer mHoldTimeout;
+
+	// What paint() draws, guarded by mFrameLock (always taken after mTermLock).
+	std::mutex mFrameLock;
 	GhosttyRenderState mRender = nullptr;
+	int mFrameTop = 0; // the screen row at the top of the frame
 	GhosttyRenderStateRowIterator mRowIter = nullptr;
 	GhosttyRenderStateRowCells mRowCells = nullptr;
 	GhosttyKeyEncoder mKeyEncoder = nullptr;
@@ -461,6 +478,10 @@ private:
 	bool mPointerInside = false;
 	Qt::KeyboardModifiers mPointerMods;
 	Link mHoverLink;
+	// Links underlined in the last frame, and how its search matches were placed (see searchShift).
+	std::vector<Link> mFrameLinks;
+	bool mFrameShowsMatches = false;
+	int mFrameShift = 0;
 	QString mPressedLink; // the link a left press started on, opened if the release is on it too
 	QString mLastOpenedLink; // the clicks of a double click open a link once
 	QElapsedTimer mLastOpened;

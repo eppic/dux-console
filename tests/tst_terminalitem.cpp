@@ -667,6 +667,64 @@ private slots:
 		QCOMPARE(img.pixelColor(rgb).name(), QColor::fromRgb(10, 20, 30).name());
 	}
 
+	// ---- synchronized output ----
+
+	// The background painted in the middle of a cell.
+	static QColor paintedAt(TestItem* t, int col, int row) {
+		QImage img(t->size().toSize(), QImage::Format_ARGB32);
+		QPainter painter(&img);
+		t->paint(&painter);
+		painter.end();
+		return img.pixelColor(cellCenter(t, col, row).toPoint());
+	}
+
+	// Steps through a program that waits for Enter between its writes ("ready" shows first).
+	static std::unique_ptr<TestItem> stepper(const QString& script) {
+		auto t = make("stty -echo; printf '\\033[?25l\\033[5Hready\\033[H'; read x; " + script + "; sleep 5");
+		t->setBackground(QColor(0, 0, 0));
+		[&] { QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000); }();
+		return t;
+	}
+
+	void aHeldFrameShowsOnlyWhenItIsFinished() {
+		auto t = stepper("printf '\\033[?2026h\\033[H\\033[48;2;0;0;200m    \\033[0m half'; read x; printf '\\033[?2026l done'");
+		QCOMPARE(paintedAt(t.get(), 1, 0), QColor(0, 0, 0));
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("half"), 3000);
+		QCOMPARE(paintedAt(t.get(), 1, 0), QColor(0, 0, 0));
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 3000);
+		QCOMPARE(paintedAt(t.get(), 1, 0), QColor(0, 0, 200));
+	}
+
+	// The end of a frame and the start of the next one in a single write.
+	void aFinishedFrameShowsWhileTheNextIsHeld() {
+		auto t = stepper("printf '\\033[?2026h\\033[H\\033[48;2;0;0;200m    \\033[?2026l\\033[?2026h\\033[H\\033[48;2;0;200;0m    \\033[0m half'");
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("half"), 3000);
+		QCOMPARE(paintedAt(t.get(), 1, 0), QColor(0, 0, 200));
+	}
+
+	void aFrameThatIsNeverFinishedShowsAfterAWhile() {
+		auto t = stepper("printf '\\033[?2026h\\033[H\\033[48;2;0;0;200m    \\033[0m half'; read x; printf '\\033[?2026h\\033[H\\033[48;2;0;200;0m    \\033[0m next'");
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("half"), 3000);
+		QCOMPARE(paintedAt(t.get(), 1, 0), QColor(0, 0, 0));
+		QTRY_COMPARE_WITH_TIMEOUT(paintedAt(t.get(), 1, 0), QColor(0, 0, 200), 3000);
+		// The next hold works as usual.
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("next"), 3000);
+		QCOMPARE(paintedAt(t.get(), 1, 0), QColor(0, 0, 200));
+	}
+
+	void resizingEndsAHold() {
+		auto t = stepper("printf '\\033[?2026h\\033[H\\033[48;2;0;0;200m    \\033[0m half'");
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("half"), 3000);
+		t->setWidth(500);
+		QCOMPARE(paintedAt(t.get(), 1, 0), QColor(0, 0, 200));
+	}
+
 	// ---- search ----
 
 	static std::unique_ptr<TestItem> fruit() {
