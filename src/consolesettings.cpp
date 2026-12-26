@@ -172,6 +172,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.number("paddingX", 0, 1000, v.paddingX);
 	r.number("paddingY", 0, 1000, v.paddingY);
 	r.choice("tabBar", {"always", "multiple"}, v.tabBar);
+	r.choice("newTabButton", {"left", "right", "off"}, v.newTabButton);
 	r.choice("newTabDirectory", {"active", "home"}, v.newTabDirectory);
 	r.choice("newWindowDirectory", {"active", "home"}, v.newWindowDirectory);
 	r.choice("scrollbar", {"auto", "always", "never"}, v.scrollbar);

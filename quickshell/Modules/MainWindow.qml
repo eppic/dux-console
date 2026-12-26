@@ -535,6 +535,7 @@ FloatingWindow {
                     })
             onActivated: index => window.selectTab(index)
             onCloseRequested: index => window.closeTab(index)
+            addButtonVisible: AppSettings.newTabButton !== "off"
             addTooltip: window.newTabTooltip
             onAddRequested: window.newTab()
             onMoveRequested: (from, to) => window.moveTab(from, to)
@@ -561,6 +562,21 @@ FloatingWindow {
         }
     }
 
+    // The tab bar's button, for as long as there is no tab bar (settings.json "newTabButton").
+    // Not without a title row: the compositor draws the title then.
+    component NewTabButton: DActionButton {
+        required property string side
+
+        visible: AppSettings.newTabButton === side && !plainHeader.compositorDecorated
+        focusPolicy: Qt.TabFocus
+        buttonSize: side === "right" ? Style.windowButtonSize : Style.buttonHeightXS
+        iconName: "add"
+        iconSize: Style.iconSizeMedium
+        iconColor: Style.onSurfaceVariant
+        tooltipText: window.newTabTooltip
+        onClicked: window.newTab()
+    }
+
     // Without tabs the title sits centered, as in the other Dux apps.
     DWindowHeader {
         id: plainHeader
@@ -574,21 +590,18 @@ FloatingWindow {
         title: (window.currentBell ? "\u2022 " : "") + window.title
         onCloseRequested: window.closeWindow()
 
-        // The tab bar's own button, for as long as there is no tab bar; at the left, where tabs begin.
-        // Not without a title row (the compositor draws the title then).
-        DActionButton {
+        // At the right it is one of the header's own buttons, before minimize.
+        NewTabButton {
+            side: "right"
+        }
+
+        // At the left, where the tabs begin.
+        NewTabButton {
             parent: plainHeader
             anchors.left: parent.left
             anchors.leftMargin: Style.spacingS
             y: plainHeader.verticalPadding + (Style.windowButtonSize - height) / 2
-            visible: !plainHeader.collapsed
-            focusPolicy: Qt.TabFocus
-            buttonSize: Style.buttonHeightXS
-            iconName: "add"
-            iconSize: Style.iconSizeMedium
-            iconColor: Style.onSurfaceVariant
-            tooltipText: window.newTabTooltip
-            onClicked: window.newTab()
+            side: "left"
         }
     }
 

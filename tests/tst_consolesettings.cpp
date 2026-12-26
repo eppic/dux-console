@@ -187,6 +187,17 @@ private slots:
 		QVERIFY(!v.copyHint);
 	}
 
+	void newTabButtonModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.newTabButton, QString("left"));
+		for (const auto* mode: {"right", "off", "left"}) {
+			QVERIFY(ConsoleSettings::parse(QStringLiteral(R"({"newTabButton": "%1"})").arg(mode).toUtf8(), v));
+			QCOMPARE(v.newTabButton, QString(mode));
+		}
+		QVERIFY(ConsoleSettings::parse(R"({"newTabButton": "top"})", v));
+		QCOMPARE(v.newTabButton, QString("left"));
+	}
+
 	void newWindowDirectoryModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.newWindowDirectory, QString("active"));
