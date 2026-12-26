@@ -15,7 +15,7 @@ set(STARCH_CONSOLE_SHELL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/quickshell"
     CACHE PATH "Default QML shell directory")
 
 # libghostty-vt is a system dependency (Arch: `libghostty-vt`).
-pkg_check_modules(GHOSTTY_VT REQUIRED IMPORTED_TARGET libghostty-vt)
+pkg_check_modules(GHOSTTY_VT REQUIRED IMPORTED_TARGET libghostty-vt>=1.1.0)
 
 add_library(starch-console-core STATIC
     src/closeguard.cpp
