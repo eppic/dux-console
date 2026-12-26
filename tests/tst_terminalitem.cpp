@@ -181,6 +181,16 @@ private slots:
 		QVERIFY(t->runningCommands().isEmpty());
 		QCOMPARE(exited.count(), 0);
 
+		QSignalSpy actions(t.get(), &TerminalItem::endActionsRequested);
+		key(t.get(), Qt::Key_Tab, Qt::NoModifier, "\t");
+		key(t.get(), Qt::Key_Backtab, Qt::ShiftModifier);
+		key(t.get(), Qt::Key_Tab, Qt::ShiftModifier); // some keyboard layouts send this for it
+		key(t.get(), Qt::Key_Tab, Qt::ControlModifier);
+		QCOMPARE(actions.count(), 3);
+		QCOMPARE(actions.at(2).first().toInt(), -1);
+		QCOMPARE(actions.at(0).first().toInt(), 1);
+		QCOMPARE(actions.at(1).first().toInt(), -1);
+
 		// Only Enter closes it.
 		key(t.get(), Qt::Key_A, Qt::NoModifier, "a");
 		key(t.get(), Qt::Key_Return, Qt::ShiftModifier, "\r");

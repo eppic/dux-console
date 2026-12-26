@@ -1526,10 +1526,15 @@ void TerminalItem::keyPressEvent(QKeyEvent* e) {
 	if (shift && !ctrl && key == Qt::Key_PageUp) { this->setScrollOffset(this->scrollOffset() + this->mRows - 1); emit this->scrolledByUser(); e->accept(); return; }
 	if (shift && !ctrl && key == Qt::Key_PageDown) { this->setScrollOffset(this->scrollOffset() - (this->mRows - 1)); emit this->scrolledByUser(); e->accept(); return; }
 
-	// Nobody is listening any more: Enter closes, other keys do not throw the output away.
+	// Nobody is listening any more: Enter closes, Tab and the arrows go to the buttons, other keys do
+	// nothing, so that typing on does not throw the output away.
 	if (this->mEnded) {
 		const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
 		if (enter && !(m & ~Qt::KeypadModifier) && !e->isAutoRepeat()) this->dismiss();
+		const bool plain = !(m & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+		const bool back = key == Qt::Key_Backtab || (key == Qt::Key_Tab && shift);
+		if (plain && (back || key == Qt::Key_Left)) emit this->endActionsRequested(-1);
+		else if (plain && (key == Qt::Key_Tab || key == Qt::Key_Right)) emit this->endActionsRequested(1);
 		e->accept();
 		return;
 	}

@@ -240,6 +240,8 @@ signals:
 	void mouseShiftCaptureChanged();
 	void keepOpenChanged();
 	void endedChanged();
+	// Tab or an arrow key in a kept terminal: to the first (1) or last (-1) button beside it.
+	void endActionsRequested(int direction);
 	void zoomWheelChanged();
 	void linkUnderlineAllChanged();
 	// Ctrl went up in this terminal's window (ends Ctrl+Tab through recent tabs).

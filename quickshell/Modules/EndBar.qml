@@ -3,7 +3,9 @@ import qs.DCommon.Common
 import qs.DCommon.Widgets
 
 // Shown under a terminal whose program ended while the tab stays open (settings.json
-// "keepTabOpen"): what happened, and running it again or closing the tab. Enter closes, too.
+// "keepTabOpen"): what happened, and running it again or closing the tab. The terminal keeps the
+// keyboard, where Enter closes, too; Tab and the arrow keys walk through the buttons, Escape,
+// Up and Down go back.
 Rectangle {
     id: root
 
@@ -15,6 +17,36 @@ Rectangle {
     visible: terminal.ended
     height: visible ? buttons.implicitHeight + Style.spacingS * 2 : 0
     color: failed ? Style.errorContainer : Style.surfaceContainerHigh
+
+    function focusButton(button) {
+        button.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    Connections {
+        target: root.terminal
+        function onEndActionsRequested(direction) { root.focusButton(direction > 0 ? restartButton : closeButton); }
+    }
+
+    Keys.onPressed: event => {
+        switch (event.key) {
+        case Qt.Key_Tab:
+        case Qt.Key_Backtab:
+        case Qt.Key_Left:
+        case Qt.Key_Right:
+            if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))
+                return;
+            focusButton(restartButton.activeFocus ? closeButton : restartButton);
+            break;
+        case Qt.Key_Escape:
+        case Qt.Key_Up:
+        case Qt.Key_Down:
+            terminal.forceActiveFocus();
+            break;
+        default:
+            return;
+        }
+        event.accepted = true;
+    }
 
     function message() {
         const name = terminal.endedProgram;
@@ -53,8 +85,10 @@ Rectangle {
         spacing: Style.spacingXS
 
         DButton {
+            id: restartButton
             variant: "text"
             textColor: root.textColor
+            focusRingColor: root.textColor
             text: I18n.tr("Restart", "program end bar")
             onClicked: {
                 root.terminal.restart();
@@ -63,8 +97,10 @@ Rectangle {
         }
 
         DButton {
+            id: closeButton
             variant: "text"
             textColor: root.textColor
+            focusRingColor: root.textColor
             text: I18n.tr("Close", "program end bar")
             onClicked: root.terminal.dismiss()
         }
