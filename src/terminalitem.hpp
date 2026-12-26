@@ -356,6 +356,8 @@ private:
 	[[nodiscard]] bool linkKeysHeld(Qt::KeyboardModifiers mods) const;
 	// Finds the link under the pointer again (pointer moved, keys changed, output, scrolling).
 	void updateHoveredLink();
+	// The pointer: a hand on a link that opens, else the shape the program asked for (OSC 22).
+	void updatePointerShape();
 	// Follows Ctrl and Shift from the keyboard, for links under a pointer that does not move.
 	void trackLinkKeys(QKeyEvent* event, bool pressed);
 
@@ -486,6 +488,7 @@ private:
 	bool mAllLinksShown = false;
 	QPointF mPointer;
 	bool mPointerInside = false;
+	Qt::CursorShape mPointerShape = Qt::IBeamCursor;
 	Qt::KeyboardModifiers mPointerMods;
 	Link mHoverLink;
 	// Links underlined in the last frame, and how its search matches were placed (see searchShift).

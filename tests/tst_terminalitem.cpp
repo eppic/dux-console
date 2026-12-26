@@ -1048,6 +1048,22 @@ private slots:
 		QVERIFY(spy.count() >= 5);
 	}
 
+	void programsChooseThePointerShape() {
+		auto t = make("stty -echo; printf 'https://example.org/shape\\n\\033]22;ew-resize\\033\\\\ready'; read x; printf '\\033]22;default\\033\\\\'; read x; printf '\\033]22;text\\033\\\\'; sleep 5");
+		QCOMPARE(t->cursor().shape(), Qt::IBeamCursor);
+		QTRY_COMPARE_WITH_TIMEOUT(t->cursor().shape(), Qt::SizeHorCursor, 3000);
+		// A link that opens keeps its hand.
+		const auto at = textAt(t.get(), "example");
+		hover(t.get(), at, Qt::ControlModifier);
+		QCOMPARE(t->cursor().shape(), Qt::PointingHandCursor);
+		hover(t.get(), at + QPointF(1, 0));
+		QCOMPARE(t->cursor().shape(), Qt::SizeHorCursor);
+		t->sendText("\n");
+		QTRY_COMPARE_WITH_TIMEOUT(t->cursor().shape(), Qt::ArrowCursor, 3000);
+		t->sendText("\n");
+		QTRY_COMPARE_WITH_TIMEOUT(t->cursor().shape(), Qt::IBeamCursor, 3000);
+	}
+
 	void underlinesTheHoveredLink() {
 		auto t = make("printf 'https://example.org/underlined\\n'; sleep 5");
 		t->setBackground(QColor(0, 0, 0));

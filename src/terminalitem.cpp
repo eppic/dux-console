@@ -127,6 +127,45 @@ KeyInfo keyInfo(int key, bool keypad) {
 	}
 }
 
+// The pointer shapes of OSC 22 (the CSS names); the nearest one where Qt has none.
+Qt::CursorShape cursorShape(GhosttyMouseShape shape) {
+	switch (shape) {
+	case GHOSTTY_MOUSE_SHAPE_DEFAULT:
+	case GHOSTTY_MOUSE_SHAPE_CONTEXT_MENU: return Qt::ArrowCursor;
+	case GHOSTTY_MOUSE_SHAPE_HELP: return Qt::WhatsThisCursor;
+	case GHOSTTY_MOUSE_SHAPE_POINTER: return Qt::PointingHandCursor;
+	case GHOSTTY_MOUSE_SHAPE_PROGRESS: return Qt::BusyCursor;
+	case GHOSTTY_MOUSE_SHAPE_WAIT: return Qt::WaitCursor;
+	case GHOSTTY_MOUSE_SHAPE_CELL:
+	case GHOSTTY_MOUSE_SHAPE_CROSSHAIR:
+	case GHOSTTY_MOUSE_SHAPE_ZOOM_IN:
+	case GHOSTTY_MOUSE_SHAPE_ZOOM_OUT: return Qt::CrossCursor;
+	case GHOSTTY_MOUSE_SHAPE_ALIAS: return Qt::DragLinkCursor;
+	case GHOSTTY_MOUSE_SHAPE_COPY: return Qt::DragCopyCursor;
+	case GHOSTTY_MOUSE_SHAPE_MOVE:
+	case GHOSTTY_MOUSE_SHAPE_ALL_SCROLL: return Qt::SizeAllCursor;
+	case GHOSTTY_MOUSE_SHAPE_NO_DROP:
+	case GHOSTTY_MOUSE_SHAPE_NOT_ALLOWED: return Qt::ForbiddenCursor;
+	case GHOSTTY_MOUSE_SHAPE_GRAB: return Qt::OpenHandCursor;
+	case GHOSTTY_MOUSE_SHAPE_GRABBING: return Qt::ClosedHandCursor;
+	case GHOSTTY_MOUSE_SHAPE_COL_RESIZE: return Qt::SplitHCursor;
+	case GHOSTTY_MOUSE_SHAPE_ROW_RESIZE: return Qt::SplitVCursor;
+	case GHOSTTY_MOUSE_SHAPE_N_RESIZE:
+	case GHOSTTY_MOUSE_SHAPE_S_RESIZE:
+	case GHOSTTY_MOUSE_SHAPE_NS_RESIZE: return Qt::SizeVerCursor;
+	case GHOSTTY_MOUSE_SHAPE_E_RESIZE:
+	case GHOSTTY_MOUSE_SHAPE_W_RESIZE:
+	case GHOSTTY_MOUSE_SHAPE_EW_RESIZE: return Qt::SizeHorCursor;
+	case GHOSTTY_MOUSE_SHAPE_NE_RESIZE:
+	case GHOSTTY_MOUSE_SHAPE_SW_RESIZE:
+	case GHOSTTY_MOUSE_SHAPE_NESW_RESIZE: return Qt::SizeBDiagCursor;
+	case GHOSTTY_MOUSE_SHAPE_NW_RESIZE:
+	case GHOSTTY_MOUSE_SHAPE_SE_RESIZE:
+	case GHOSTTY_MOUSE_SHAPE_NWSE_RESIZE: return Qt::SizeFDiagCursor;
+	default: return Qt::IBeamCursor; // text, vertical-text
+	}
+}
+
 bool isModifierKey(int key) {
 	switch (key) {
 	case Qt::Key_Shift:
@@ -165,7 +204,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->setFlag(ItemIsFocusScope, false);
 	this->setFlag(ItemAcceptsInputMethod, false);
 	this->setRenderTarget(QQuickPaintedItem::FramebufferObject);
-	this->setCursor(QCursor(Qt::IBeamCursor));
+	this->setCursor(QCursor(this->mPointerShape));
 	QObject::connect(this, &TerminalItem::linkUnderlineAllChanged, this, &TerminalItem::updateHoveredLink);
 
 	ghostty_terminal_new(nullptr, &this->mTerm, static_cast<uint16_t>(this->mCols), static_cast<uint16_t>(this->mRows));
@@ -626,6 +665,7 @@ void TerminalItem::onOutputParsed() {
 	this->refreshScrollState();
 	this->terminalChanged();
 	if (this->mPointerInside) this->updateHoveredLink();
+	this->updatePointerShape();
 	if (!this->mDirectoryCheck.isActive()) this->mDirectoryCheck.start();
 	if (held && !fresh) return; // nothing new to show before the program finished its frame
 	this->mBlinkOn = true;
@@ -1899,6 +1939,19 @@ std::vector<TerminalItem::Link> TerminalItem::visibleUrls() const {
 	return found;
 }
 
+void TerminalItem::updatePointerShape() {
+	auto shape = Qt::PointingHandCursor;
+	if (!this->hoveredLinkOpenable()) {
+		const auto lock = this->lockTerminal();
+		GhosttyMouseShape asked = GHOSTTY_MOUSE_SHAPE_TEXT;
+		ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE, &asked);
+		shape = cursorShape(asked);
+	}
+	if (shape == this->mPointerShape) return;
+	this->mPointerShape = shape;
+	this->setCursor(QCursor(shape));
+}
+
 void TerminalItem::updateHoveredLink() {
 	if (const bool all = this->showAllLinks(); all != this->mAllLinksShown) {
 		this->mAllLinksShown = all;
@@ -1908,7 +1961,7 @@ void TerminalItem::updateHoveredLink() {
 	if (this->mPointerInside && this->linkKeysHeld(this->mPointerMods)) link = this->linkAtPosition(this->mPointer);
 	if (link == this->mHoverLink) return;
 	this->mHoverLink = link;
-	this->setCursor(QCursor(link.valid() && this->canOpenLink(link.uri) ? Qt::PointingHandCursor : Qt::IBeamCursor));
+	this->updatePointerShape();
 	emit this->hoveredLinkChanged();
 	this->update();
 }
