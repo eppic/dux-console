@@ -24,6 +24,9 @@ FloatingWindow {
     readonly property var zoomLevels: [30, 50, 67, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400]
     // ListModel.get() bindings do not notice setProperty(), so the title is refreshed by hand.
     property string currentTitle: ""
+    readonly property bool focused: tabBand.Window.active
+    // The tab in front rang while the window had no focus. Kept by hand like the title.
+    property bool currentBell: false
     // Tabs the open close question is about.
     property var closePendingIds: []
     // Tab ids, the most recently used first, for settings.json "tabSwitch": "recent".
@@ -37,6 +40,17 @@ FloatingWindow {
 
     function refreshTitle() {
         currentTitle = tabTitle(currentIndex);
+    }
+
+    function refreshBell() {
+        currentBell = tabs.get(currentIndex)?.bell ?? false;
+    }
+
+    onFocusedChanged: {
+        if (!focused || tabs.count === 0)
+            return;
+        tabs.setProperty(currentIndex, "bell", false);
+        refreshBell();
     }
 
     // A name given by hand wins over the shell's title, which wins over the shell's folder.
@@ -243,7 +257,9 @@ FloatingWindow {
         if (tabs.count === 0)
             return;
         currentIndex = Math.max(0, Math.min(tabs.count - 1, index));
-        tabs.setProperty(currentIndex, "bell", false);
+        if (focused)
+            tabs.setProperty(currentIndex, "bell", false);
+        refreshBell();
         if (!cycling) {
             tabCycle = null;
             noteRecent();
@@ -253,14 +269,17 @@ FloatingWindow {
         focusTerminal();
     }
 
-    // A program rang the bell. settings.json "bell": "visual" (the default) marks a tab in the
-    // background until it is opened and an unfocused window as urgent, "sound" plays the desktop's bell.
+    // A program rang the bell. settings.json "bell": "visual" (the default) marks the tab until it is
+    // looked at (in front, in a focused window) and an unfocused window as urgent, "sound" plays the
+    // desktop's bell.
     function ringBell(id) {
         const mode = AppSettings.bell;
         if (mode === "visual" || mode === "both") {
             const index = indexOfTab(id);
-            if (index >= 0 && index !== currentIndex)
+            if (index >= 0 && (index !== currentIndex || !focused)) {
                 tabs.setProperty(index, "bell", true);
+                refreshBell();
+            }
             Bell.alert();
         }
         if (mode === "sound" || mode === "both")
@@ -539,7 +558,8 @@ FloatingWindow {
         anchors.right: parent.right
         visible: !window.showTabs
         controls: windowControls
-        title: window.title
+        // The same mark as on a tab.
+        title: (window.currentBell ? "\u2022 " : "") + window.title
         onCloseRequested: window.closeWindow()
     }
 
