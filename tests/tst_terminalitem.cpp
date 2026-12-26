@@ -1191,6 +1191,12 @@ private slots:
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("one|two words"), 3000);
 	}
 
+	void tellsItsTerminfoName() {
+		// XTGETTCAP "TN" (544e); the answer is DCS 1 + r 544e = <name in hex> ST.
+		auto t = make("stty raw -echo; printf '\\033P+q544e\\033\\\\'; head -c 40 | tr -d '\\033'; sleep 5", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("1+r544E=" + QByteArray("xterm-256color").toHex().toUpper(), Qt::CaseInsensitive), 3000);
+	}
+
 	void environmentIdentifiesTerminal() {
 		auto t = make("echo T=$TERM C=$COLORTERM; sleep 1");
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("T=xterm-256color C=truecolor"), 3000);

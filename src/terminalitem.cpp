@@ -38,6 +38,7 @@ constexpr int HoldTimeoutMs = 1000; // a program that holds the screen longer th
 constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
 // Set on a window once it was shown: terminals added to it later start right away.
 constexpr const char* WindowShownProperty = "starchConsoleShown";
+constexpr const char* TermName = "xterm-256color"; // $TERM, and the answer to XTGETTCAP "TN"
 constexpr int AutoscrollMs = 50;      // one row per tick near the edge, faster further out
 
 // Event times for the selection gesture, which counts double and triple clicks by them.
@@ -174,6 +175,8 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callback(&TerminalItem::cbTitleChanged));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SIZE, callback(&TerminalItem::cbSize));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, callback(&TerminalItem::cbRenderHold));
+	const GhosttyString termName {reinterpret_cast<const uint8_t*>(TermName), std::strlen(TermName)};
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TERMINFO_NAME, &termName);
 	// History is limited by lines (scrollbackLines), not by memory.
 	const size_t unlimited = SIZE_MAX;
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &unlimited);
@@ -575,7 +578,7 @@ void TerminalItem::ensureStarted(bool force) {
 	else if (cwd.startsWith(QLatin1String("~/"))) cwd = QDir::homePath() + cwd.mid(1);
 
 	const QStringList env = {
-	    QStringLiteral("TERM=xterm-256color"),
+	    QStringLiteral("TERM=") + QLatin1String(TermName),
 	    QStringLiteral("COLORTERM=truecolor"),
 	    QStringLiteral("TERM_PROGRAM=starch-console"),
 	};
