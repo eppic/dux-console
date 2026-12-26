@@ -92,6 +92,9 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QString endReason READ endReason NOTIFY endedChanged)
 	Q_PROPERTY(int endNumber READ endNumber NOTIFY endedChanged)
 	Q_PROPERTY(QString endedProgram READ endedProgram NOTIFY endedChanged)
+	// Whether programs may use the clipboard and the middle-click selection by escape sequences
+	// (OSC 52), also over SSH: "write" lets them copy, "readWrite" lets them read as well, "off" neither.
+	Q_PROPERTY(QString programClipboard READ programClipboard WRITE setProgramClipboard NOTIFY programClipboardChanged)
 	// The link under the pointer while the keys that open it are held, empty without one; where it
 	// is drawn, in item coordinates (rows it spans are covered whole); and whether it may be opened.
 	Q_PROPERTY(QString hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
@@ -163,6 +166,8 @@ public:
 	[[nodiscard]] QString hoveredLink() const { return this->mHoverLink.uri; }
 	[[nodiscard]] QRectF hoveredLinkRect() const;
 	[[nodiscard]] bool hoveredLinkOpenable() const;
+	[[nodiscard]] QString programClipboard() const { return this->mProgramClipboard; }
+	void setProgramClipboard(const QString& v);
 	[[nodiscard]] QString keepOpen() const { return this->mKeepOpen; }
 	void setKeepOpen(const QString& v);
 	[[nodiscard]] bool ended() const { return this->mEnded; }
@@ -239,6 +244,7 @@ signals:
 	void linkClickChanged();
 	void mouseShiftCaptureChanged();
 	void keepOpenChanged();
+	void programClipboardChanged();
 	void endedChanged();
 	// Tab or an arrow key in a kept terminal: to the first (1) or last (-1) button beside it.
 	void endActionsRequested(int direction);
@@ -282,6 +288,9 @@ private:
 	static void cbBell(GhosttyTerminal terminal, void* user);
 	static void cbTitleChanged(GhosttyTerminal terminal, void* user);
 	static bool cbSize(GhosttyTerminal terminal, void* user, GhosttySizeReportSize* out);
+	static void cbClipboardWrite(GhosttyTerminal terminal, void* user, const GhosttyClipboardWrite* write);
+	static void cbClipboardRead(GhosttyTerminal terminal, void* user, const GhosttyClipboardRead* read);
+	static bool cbDeviceAttributes(GhosttyTerminal terminal, void* user, GhosttyDeviceAttributes* out);
 	static bool cbColorScheme(GhosttyTerminal terminal, void* user, GhosttyColorScheme* out);
 	static void cbRenderHold(GhosttyTerminal terminal, void* user, bool held);
 
@@ -303,6 +312,7 @@ private:
 	void reportColorScheme();
 	void applyCursorDefaults();
 	void applyScrollbackLimit();
+	void applyProgramClipboard();
 	void recalcGrid();
 	// Starts the program once the item has a size and its window has been shown: before that
 	// the size is provisional, and programs that read it only once would keep it. `force` skips
@@ -501,6 +511,7 @@ private:
 	int mCols = 80;
 	int mRows = 24;
 	bool mStarted = false;
+	QString mProgramClipboard = QStringLiteral("write");
 	QString mKeepOpen = QStringLiteral("error");
 	QString mProgram;             // as started
 	bool mInteractiveShell = false;

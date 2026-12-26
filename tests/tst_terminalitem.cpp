@@ -767,6 +767,71 @@ private slots:
 		QCOMPARE(item->scrollbackCount(), 50);
 	}
 
+	// ---- the clipboard for programs (OSC 52) ----
+
+	void programsCopyToTheClipboard() {
+		QGuiApplication::clipboard()->setText("before");
+		auto t = make("printf '\\033]52;c;%s\\a' \"$(printf 'gr\\303\\274\\303\\237e\\nline 2' | base64)\"; sleep 5");
+		QTRY_COMPARE_WITH_TIMEOUT(QGuiApplication::clipboard()->text(), QString::fromUtf8("grüße\nline 2"), 3000);
+	}
+
+	void programsCopyALot() {
+		QGuiApplication::clipboard()->setText("before");
+		auto t = make("printf '\\033]52;c;'; seq 1 60000 | base64 -w0; printf '\\033\\\\'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(QGuiApplication::clipboard()->text().endsWith("59999\n60000\n"), 5000);
+		QVERIFY(QGuiApplication::clipboard()->text().startsWith("1\n2\n"));
+	}
+
+	void programsCannotEmptyTheClipboard() {
+		QGuiApplication::clipboard()->setText("before");
+		auto t = make("printf '\\033]52;c;\\a\\033]52;c;!\\adone'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 3000);
+		QTest::qWait(50);
+		QCOMPARE(QGuiApplication::clipboard()->text(), QString("before"));
+	}
+
+	void programsCannotCopyWhenOff() {
+		QGuiApplication::clipboard()->setText("before");
+		auto t = make("read x; printf '\\033]52;c;aGk=\\adone'; sleep 5");
+		t->setProgramClipboard("off");
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 3000);
+		QTest::qWait(50);
+		QCOMPARE(QGuiApplication::clipboard()->text(), QString("before"));
+	}
+
+	void programsReadTheClipboardOnlyWhenAllowed() {
+		// The answer is OSC 52 ; c ; base64 ST; "secret" is c2VjcmV0.
+		QGuiApplication::clipboard()->setText("secret");
+		const QString ask = "stty raw -echo; read x </dev/null; head -c 1 >/dev/null; printf '\\033]52;c;?\\a'; sleep 1; "
+		                    "dd bs=200 count=1 iflag=nonblock 2>/dev/null | tr -d '\\033\\007'; printf '|end'; sleep 5";
+		auto t = make(ask);
+		QTest::qWait(100);
+		t->sendText("x");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("|end"), 4000);
+		QVERIFY(!t->screenText().contains("c2VjcmV0"));
+
+		auto reader = make(ask);
+		reader->setProgramClipboard("readWrite");
+		QTest::qWait(100);
+		reader->sendText("x");
+		QTRY_VERIFY_WITH_TIMEOUT(reader->screenText().contains("|end"), 4000);
+		QVERIFY2(reader->screenText().contains("52;c;c2VjcmV0"), qPrintable(reader->screenText().simplified()));
+	}
+
+	void saysThatItHasAClipboard() {
+		const QString ask = "stty raw -echo; head -c 1 >/dev/null; printf '\\033[c'; head -c %1 | tr -d '\\033'; printf '|end'; sleep 5";
+		auto t = make(ask.arg(12));
+		QTest::qWait(100);
+		t->sendText("x");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("[?62;22;52c|end"), 3000);
+		auto off = make(ask.arg(9));
+		off->setProgramClipboard("off");
+		QTest::qWait(100);
+		off->sendText("x");
+		QTRY_VERIFY_WITH_TIMEOUT(off->screenText().contains("[?62;22c|end"), 3000);
+	}
+
 	void historyIsCappedByMemory() {
 		auto t = std::make_unique<TestItem>();
 		t->setScrollbackLines(1000000);

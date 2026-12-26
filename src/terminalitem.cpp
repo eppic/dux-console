@@ -23,6 +23,7 @@
 #include <QStyleHints>
 #include <QThread>
 
+#include "clipboardcache.hpp"
 #include "commandline.hpp"
 #include "links.hpp"
 
@@ -204,6 +205,23 @@ bool isInteractiveShell(const QString& program, const QStringList& args) {
 	});
 }
 
+QString fromGhostty(GhosttyString s) {
+	return QString::fromUtf8(reinterpret_cast<const char*>(s.ptr), static_cast<qsizetype>(s.len));
+}
+
+GhosttyString toGhostty(const QByteArray& bytes) {
+	return {reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size())};
+}
+
+// text/plain, with or without a charset.
+bool isPlainText(GhosttyString mime) {
+	return fromGhostty(mime).section(';', 0, 0).trimmed().compare(QLatin1String("text/plain"), Qt::CaseInsensitive) == 0;
+}
+
+QClipboard::Mode clipboardMode(GhosttyClipboardLocation location) {
+	return location == GHOSTTY_CLIPBOARD_LOCATION_STANDARD ? QClipboard::Clipboard : QClipboard::Selection;
+}
+
 GhosttyPoint point(GhosttyPointTag tag, int x, int y) {
 	GhosttyPoint p {};
 	p.tag = tag;
@@ -278,6 +296,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	QObject::connect(&this->mAutoscroll, &QTimer::timeout, this, &TerminalItem::autoscrollTick);
 
 	this->applyScrollbackLimit();
+	this->applyProgramClipboard();
 	this->applyColors();
 	this->applyCursorDefaults();
 	this->updateFont();
@@ -491,6 +510,25 @@ void TerminalItem::setKeepOpen(const QString& v) {
 	if (v == this->mKeepOpen) return;
 	this->mKeepOpen = v;
 	emit this->keepOpenChanged();
+}
+
+void TerminalItem::setProgramClipboard(const QString& v) {
+	if (v == this->mProgramClipboard) return;
+	this->mProgramClipboard = v;
+	this->applyProgramClipboard();
+	emit this->programClipboardChanged();
+}
+
+// Without a callback the terminal refuses by itself.
+void TerminalItem::applyProgramClipboard() {
+	const bool read = this->mProgramClipboard == QLatin1String("readWrite");
+	const bool write = read || this->mProgramClipboard == QLatin1String("write");
+	if (read) ClipboardCache::instance(); // starts following the clipboard
+	const auto lock = this->lockTerminal();
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, write ? callback(&TerminalItem::cbClipboardWrite) : nullptr);
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ, read ? callback(&TerminalItem::cbClipboardRead) : nullptr);
+	// Programs look for the clipboard among the device attributes.
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_DEVICE_ATTRIBUTES, write ? callback(&TerminalItem::cbDeviceAttributes) : nullptr);
 }
 
 void TerminalItem::setArguments(const QStringList& v) {
@@ -888,6 +926,58 @@ bool TerminalItem::cbSize(GhosttyTerminal /*terminal*/, void* user, GhosttySizeR
 	out->columns = static_cast<uint16_t>(self->mCols);
 	out->cell_width = static_cast<uint32_t>(self->mCellW);
 	out->cell_height = static_cast<uint32_t>(self->mCellH);
+	return true;
+}
+
+void TerminalItem::cbClipboardWrite(GhosttyTerminal /*terminal*/, void* user, const GhosttyClipboardWrite* write) {
+	auto* self = static_cast<TerminalItem*>(user);
+	auto reply = GHOSTTY_INIT_SIZED(GhosttyClipboardWriteReply);
+	reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED;
+	QString text;
+	for (size_t i = 0; i < write->contents_len && text.isEmpty(); i++) {
+		if (isPlainText(write->contents[i].mime)) text = fromGhostty(write->contents[i].data);
+	}
+	// Emptying the clipboard is refused: what the user copied would be gone without a trace.
+	if (!text.isEmpty()) {
+		const auto mode = clipboardMode(write->location);
+		QMetaObject::invokeMethod(self, [text, mode] {
+			auto* clipboard = QGuiApplication::clipboard();
+			if (mode == QClipboard::Clipboard || clipboard->supportsSelection()) clipboard->setText(text, mode);
+		}, Qt::QueuedConnection);
+		reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS;
+	} else if (write->contents_len == 0) {
+		reply.result = GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
+	}
+	write->reply(write, &reply);
+}
+
+// The answer is due before this returns, on the reader thread: it comes from a copy.
+void TerminalItem::cbClipboardRead(GhosttyTerminal /*terminal*/, void* /*user*/, const GhosttyClipboardRead* read) {
+	const auto text = ClipboardCache::instance().text(clipboardMode(read->location)).toUtf8();
+	const QByteArray plain = "text/plain";
+	const auto available = toGhostty(plain);
+	std::vector<GhosttyClipboardContent> contents;
+	for (size_t i = 0; i < read->mimes_len && contents.empty(); i++) {
+		if (isPlainText(read->mimes[i]) && !text.isEmpty()) contents.push_back({read->mimes[i], toGhostty(text)});
+	}
+	auto reply = GHOSTTY_INIT_SIZED(GhosttyClipboardReadReply);
+	reply.result = GHOSTTY_CLIPBOARD_READ_RESULT_SUCCESS;
+	reply.contents = contents.data();
+	reply.contents_len = contents.size();
+	if (!text.isEmpty()) {
+		reply.available = &available;
+		reply.available_len = 1;
+	}
+	read->reply(read, &reply);
+}
+
+// The answers the terminal gives by itself, plus the clipboard (as Ghostty).
+bool TerminalItem::cbDeviceAttributes(GhosttyTerminal /*terminal*/, void* /*user*/, GhosttyDeviceAttributes* out) {
+	out->primary.conformance_level = GHOSTTY_DA_CONFORMANCE_VT220;
+	out->primary.features[0] = GHOSTTY_DA_FEATURE_ANSI_COLOR;
+	out->primary.features[1] = GHOSTTY_DA_FEATURE_CLIPBOARD;
+	out->primary.num_features = 2;
+	out->secondary.device_type = GHOSTTY_DA_DEVICE_TYPE_VT220;
 	return true;
 }
 

@@ -180,6 +180,17 @@ private slots:
 		QCOMPARE(v.linkClick, QString("ctrl"));
 	}
 
+	void programClipboardModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.programClipboard, QString("write"));
+		for (const auto* mode: {"readWrite", "off", "write"}) {
+			QVERIFY(ConsoleSettings::parse(QStringLiteral(R"({"programClipboard": "%1"})").arg(mode).toUtf8(), v));
+			QCOMPARE(v.programClipboard, QString(mode));
+		}
+		QVERIFY(ConsoleSettings::parse(R"({"programClipboard": "read"})", v));
+		QCOMPARE(v.programClipboard, QString("write"));
+	}
+
 	void keepTabOpenModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.keepTabOpen, QString("error"));

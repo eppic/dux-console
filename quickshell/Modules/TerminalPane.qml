@@ -29,6 +29,7 @@ TerminalView {
     keepOpen: AppSettings.keepTabOpen
     linkClick: AppSettings.linkClick
     mouseShiftCapture: AppSettings.mouseShiftCapture
+    programClipboard: AppSettings.programClipboard
     zoomWheel: AppSettings.zoomWheel
     linkUnderlineAll: AppSettings.linkUnderlineAll
     command: AppSettings.command

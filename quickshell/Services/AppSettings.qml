@@ -29,6 +29,7 @@ Singleton {
     readonly property string allAction: config.allAction
     readonly property string linkClick: config.linkClick
     readonly property string mouseShiftCapture: config.mouseShiftCapture
+    readonly property string programClipboard: config.programClipboard
     // Zooming changes only the running terminals, never the settings; 100 % is fontSize.
     readonly property string zoomScope: config.zoomScope
     readonly property bool zoomWheel: config.zoomWheel
