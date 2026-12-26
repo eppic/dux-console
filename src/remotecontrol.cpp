@@ -15,6 +15,7 @@
 #include <QJsonDocument>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QProcess>
 #include <QTimer>
 #include <QWindow>
 
@@ -142,6 +143,19 @@ void RemoteControl::activateWindow(const QString& token) {
 		qunsetenv("XDG_ACTIVATION_TOKEN");
 		return;
 	}
+}
+
+void RemoteControl::openWindow(const QString& directory) {
+	// An update while this window is open replaces the binary; the path then leads to the new one.
+	auto program = QFile::symLinkTarget(QStringLiteral("/proc/self/exe"));
+	if (program.endsWith(QLatin1String(" (deleted)"))) program.chop(10);
+	QProcess process;
+	process.setProgram(program);
+	if (!directory.isEmpty()) process.setArguments({QStringLiteral("--working-directory=") + directory});
+	process.setStandardInputFile(QProcess::nullDevice());
+	process.setStandardOutputFile(QProcess::nullDevice());
+	process.setStandardErrorFile(QProcess::nullDevice());
+	if (!process.startDetached()) qWarning("Cannot open a window: %s", qPrintable(process.errorString()));
 }
 
 // ---- client -----------------------------------------------------------------

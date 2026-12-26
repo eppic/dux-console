@@ -27,6 +27,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString workingDirectory READ workingDirectory NOTIFY changed)
 	Q_PROPERTY(QString tabBar READ tabBar NOTIFY changed)
 	Q_PROPERTY(QString newTabDirectory READ newTabDirectory NOTIFY changed)
+	Q_PROPERTY(QString newWindowDirectory READ newWindowDirectory NOTIFY changed)
 	Q_PROPERTY(QString scrollbar READ scrollbar NOTIFY changed)
 	Q_PROPERTY(QString confirmClose READ confirmClose NOTIFY changed)
 	Q_PROPERTY(QString keepTabOpen READ keepTabOpen NOTIFY changed)
@@ -62,6 +63,7 @@ public:
 		QString workingDirectory;
 		QString tabBar = QStringLiteral("multiple"); // multiple | always
 		QString newTabDirectory = QStringLiteral("active"); // active | home
+		QString newWindowDirectory = QStringLiteral("active"); // active | home
 		QString scrollbar = QStringLiteral("auto"); // auto | always | never
 		QString confirmClose = QStringLiteral("running"); // never | running | always
 		QString keepTabOpen = QStringLiteral("error"); // error | always | never: when a tab stays after its program ended
@@ -126,6 +128,7 @@ public:
 	[[nodiscard]] QString newTabPosition() const { return this->mValues.newTabPosition; }
 	[[nodiscard]] QString tabSwitch() const { return this->mValues.tabSwitch; }
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
+	[[nodiscard]] QString newWindowDirectory() const { return this->mValues.newWindowDirectory; }
 	[[nodiscard]] QVariantMap keybinds() const;
 	[[nodiscard]] QStringList problems() const { return this->mProblems; }
 

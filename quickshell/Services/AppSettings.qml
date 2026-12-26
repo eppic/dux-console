@@ -22,6 +22,7 @@ Singleton {
     readonly property string workingDirectory: config.workingDirectory
     readonly property string tabBar: config.tabBar
     readonly property string newTabDirectory: config.newTabDirectory
+    readonly property string newWindowDirectory: config.newWindowDirectory
     readonly property string scrollbar: config.scrollbar
     readonly property string confirmClose: config.confirmClose
     readonly property string keepTabOpen: config.keepTabOpen

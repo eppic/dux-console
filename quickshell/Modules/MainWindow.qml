@@ -119,6 +119,12 @@ FloatingWindow {
         return addTab(cwd ?? "", command, title);
     }
 
+    // A new window starts where the active tab is, unless configured otherwise. It is a process of
+    // its own: it stays when this one closes.
+    function newWindow() {
+        RemoteControl.openWindow(AppSettings.newWindowDirectory === "active" ? currentPane?.currentDirectory() ?? "" : "");
+    }
+
     // ---- remote control (starch-console --new-tab / ctl) -------------------
 
     function tabInfo(index) {
@@ -660,6 +666,16 @@ FloatingWindow {
         }
 
         DMenuItem {
+            iconName: "open_in_new"
+            text: I18n.tr("New Window", "tab menu item")
+            shortcutText: window.hint("newWindow")
+            onClicked: {
+                tabMenu.close();
+                window.newWindow();
+            }
+        }
+
+        DMenuItem {
             iconName: "edit"
             text: I18n.tr("Rename…", "tab menu item that names a tab by hand")
             onClicked: {
@@ -845,6 +861,11 @@ FloatingWindow {
     Shortcut {
         sequences: AppSettings.keybinds.newTab ?? []
         onActivated: window.newTab()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.newWindow ?? []
+        onActivated: window.newWindow()
     }
 
     Shortcut {

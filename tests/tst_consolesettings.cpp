@@ -187,6 +187,15 @@ private slots:
 		QVERIFY(!v.copyHint);
 	}
 
+	void newWindowDirectoryModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.newWindowDirectory, QString("active"));
+		QVERIFY(ConsoleSettings::parse(R"({"newWindowDirectory": "home"})", v));
+		QCOMPARE(v.newWindowDirectory, QString("home"));
+		QVERIFY(ConsoleSettings::parse(R"({"newWindowDirectory": "/tmp"})", v));
+		QCOMPARE(v.newWindowDirectory, QString("active"));
+	}
+
 	void bellModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.bell, QString("visual"));
@@ -244,6 +253,7 @@ private slots:
 		const auto k = ConsoleSettings::defaultKeybinds();
 		QCOMPARE(k.at("newTab"), QStringList{"Ctrl+Shift+T"});
 		QCOMPARE(k.at("closeTab"), QStringList{"Ctrl+Shift+W"});
+		QCOMPARE(k.at("newWindow"), QStringList{"Ctrl+Shift+N"});
 		QVERIFY(k.at("nextTab").contains("Ctrl+Tab"));
 		QVERIFY(k.at("previousTab").contains("Ctrl+Shift+PgUp"));
 		QCOMPARE(k.at("gotoTab1"), QStringList{"Alt+1"});

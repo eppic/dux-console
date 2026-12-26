@@ -40,6 +40,8 @@ public:
 	Q_INVOKABLE void broadcast(const QVariantMap& request);
 	// Brings the window forward, with the caller's activation token when it sent one.
 	Q_INVOKABLE void activateWindow(const QString& token);
+	// Starts another window as its own process, in `directory` or, if empty, the configured one.
+	Q_INVOKABLE void openWindow(const QString& directory);
 
 	// Blocking client side, for a second process: sends `request` to the window of `window`
 	// (a pid), or to the one focused last, and returns its answer. Empty with `error` set
