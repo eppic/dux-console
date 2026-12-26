@@ -432,6 +432,21 @@ FloatingWindow {
         confirmClose("window", allTabIds(), quit);
     }
 
+    // Below its button at the right edge of the title row; without the button in the same corner.
+    function toggleWindowMenu() {
+        if (windowMenu.opened) {
+            windowMenu.close();
+            return;
+        }
+        if (closeDialog.opened || renameDialog.opened || tabMenu.visible || terminalMenu.visible)
+            return;
+        const button = showTabs ? tabsMenuButton : plainMenuButton;
+        const row = showTabs ? tabBand : plainHeader;
+        const right = button.visible ? button.mapToItem(contentItem, button.width, 0).x : row.width - Style.spacingS;
+        const bottom = button.visible ? button.mapToItem(contentItem, 0, button.height).y : row.height;
+        windowMenu.openAt(Math.max(Style.spacingS, right - windowMenu.width), bottom);
+    }
+
     function renameTab(index) {
         const tab = tabs.get(index);
         if (!tab)
@@ -497,7 +512,8 @@ FloatingWindow {
     Item {
         id: tabBand
 
-        readonly property real trailingReserve: tabButtons.ownButtons ? tabButtons.rowReserve : Style.spacingM
+        readonly property real buttonsReserve: tabButtons.ownButtons ? tabButtons.rowReserve : Style.spacingM
+        readonly property real trailingReserve: buttonsReserve + (tabsMenuButton.visible ? tabsMenuButton.width + Style.spacingS : 0)
 
         anchors.top: parent.top
         anchors.left: parent.left
@@ -547,6 +563,15 @@ FloatingWindow {
             }
         }
 
+        MenuButton {
+            id: tabsMenuButton
+
+            anchors.right: parent.right
+            anchors.rightMargin: tabBand.buttonsReserve
+            anchors.verticalCenter: parent.verticalCenter
+            visible: AppSettings.menuButton
+        }
+
         DWindowHeader {
             id: tabButtons
 
@@ -560,6 +585,16 @@ FloatingWindow {
             controls: windowControls
             onCloseRequested: window.closeWindow()
         }
+    }
+
+    component MenuButton: DActionButton {
+        focusPolicy: Qt.TabFocus
+        buttonSize: Style.windowButtonSize
+        iconName: "more_vert"
+        iconSize: Style.iconSizeMedium
+        iconColor: Style.onSurfaceVariant
+        tooltipText: I18n.tr("Menu", "tooltip on the window menu button")
+        onClicked: window.toggleWindowMenu()
     }
 
     // The tab bar's button, for as long as there is no tab bar (settings.json "newTabButton").
@@ -594,8 +629,14 @@ FloatingWindow {
             side: "right"
         }
 
+        MenuButton {
+            id: plainMenuButton
+
+            visible: AppSettings.menuButton && !plainHeader.compositorDecorated
+        }
+
         // The line the tab bar's row has there too (buttonsDivider). Drawn here because the header's
-        // own one would come before the new tab button.
+        // own one would come before these buttons.
         Item {
             anchors.verticalCenter: parent.verticalCenter
             visible: !plainHeader.compositorDecorated
@@ -891,6 +932,169 @@ FloatingWindow {
         }
     }
 
+    // The three-dot menu.
+    DMenu {
+        id: windowMenu
+
+        // Read when the menu opens; neither notifies.
+        property bool selection: false
+        property string path: ""
+
+        parent: window.contentItem
+        onAboutToShow: {
+            selection = window.currentPane?.hasSelection() ?? false;
+            path = window.currentPane?.currentDirectory() ?? "";
+        }
+        onClosed: window.focusTerminal()
+
+        DMenuItem {
+            iconName: "open_in_new"
+            text: I18n.tr("New Window", "window menu item")
+            shortcutText: window.hint("newWindow")
+            onClicked: {
+                windowMenu.close();
+                window.newWindow();
+            }
+        }
+
+        DMenuItem {
+            iconName: "folder_open"
+            text: I18n.tr("Open in File Manager", "window menu item, shows the tab's directory")
+            shortcutText: window.hint("openFileManager")
+            enabled: windowMenu.path !== ""
+            onClicked: {
+                windowMenu.close();
+                window.currentPane?.openDirectory();
+            }
+        }
+
+        DMenuItem {
+            iconName: "link"
+            text: I18n.tr("Copy Path", "window menu item, copies the directory the tab's shell is in")
+            enabled: windowMenu.path !== ""
+            onClicked: {
+                windowMenu.close();
+                Quickshell.clipboardText = windowMenu.path;
+                window.currentPane?.showCopied();
+            }
+        }
+
+        DMenuDivider {}
+
+        DMenuItem {
+            iconName: "content_copy"
+            text: I18n.tr("Copy", "window menu item")
+            shortcutText: window.hint("copy")
+            enabled: windowMenu.selection
+            onClicked: {
+                windowMenu.close();
+                window.currentPane?.copySelection();
+            }
+        }
+
+        DMenuItem {
+            iconName: "content_paste"
+            text: I18n.tr("Paste", "window menu item")
+            shortcutText: window.hint("paste")
+            onClicked: {
+                windowMenu.close();
+                window.currentPane?.pasteClipboard();
+            }
+        }
+
+        DMenuItem {
+            iconName: AppSettings.allAction === "select" ? "select_all" : "copy_all"
+            text: window.allActionLabel()
+            shortcutText: window.hint("allAction")
+            onClicked: {
+                windowMenu.close();
+                window.allAction();
+            }
+        }
+
+        DMenuItem {
+            iconName: "search"
+            text: I18n.tr("Find…", "window menu item, opens the find bar")
+            shortcutText: window.hint("find")
+            enabled: !(window.currentPane?.altScreen ?? false)
+            onClicked: {
+                windowMenu.close();
+                window.currentPane?.openFind();
+            }
+        }
+
+        DMenuItem {
+            iconName: "clear_all"
+            text: I18n.tr("Clear", "window menu item, empties the screen and the history")
+            shortcutText: window.hint("clearScreen")
+            enabled: !(window.currentPane?.altScreen ?? false)
+            onClicked: {
+                windowMenu.close();
+                window.currentPane?.clearScreen();
+            }
+        }
+
+        DMenuDivider {}
+
+        // The menu stays open for these, to press them more than once.
+        DMenuItem {
+            iconName: "zoom_in"
+            text: I18n.tr("Zoom In", "window menu item")
+            shortcutText: window.hint("zoomIn")
+            onClicked: {
+                window.zoomStep(1);
+            }
+        }
+
+        DMenuItem {
+            iconName: "zoom_out"
+            text: I18n.tr("Zoom Out", "window menu item")
+            shortcutText: window.hint("zoomOut")
+            onClicked: {
+                window.zoomStep(-1);
+            }
+        }
+
+        DMenuItem {
+            iconName: "restart_alt"
+            text: I18n.tr("Reset Zoom", "window menu item")
+            shortcutText: window.hint("zoomReset")
+            onClicked: {
+                window.zoomTo(100, false);
+            }
+        }
+
+        DMenuDivider {}
+
+        DMenuItem {
+            iconName: "fullscreen"
+            text: I18n.tr("Full Screen", "window menu item")
+            shortcutText: window.hint("fullscreen")
+            checked: window.fullscreen
+            onClicked: {
+                windowMenu.close();
+                window.fullscreen = !window.fullscreen;
+            }
+        }
+
+        // TODO: opens the settings window once there is one.
+        DMenuItem {
+            iconName: "settings"
+            text: I18n.tr("Settings", "window menu item")
+            enabled: false
+        }
+
+        DMenuItem {
+            iconName: "close"
+            text: I18n.tr("Close Window", "window menu item")
+            shortcutText: window.hint("closeWindow")
+            onClicked: {
+                windowMenu.close();
+                window.closeWindow();
+            }
+        }
+    }
+
     RenameTabDialog {
         id: renameDialog
 
@@ -922,6 +1126,23 @@ FloatingWindow {
     Shortcut {
         sequences: AppSettings.keybinds.closeTab ?? []
         onActivated: window.closeTab(window.currentIndex)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.closeWindow ?? []
+        onActivated: window.closeWindow()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.openFileManager ?? []
+        onActivated: window.currentPane?.openDirectory()
+    }
+
+    // An open menu blocks the window's shortcuts, but this one has to close it again.
+    Shortcut {
+        sequences: AppSettings.keybinds.toggleMenu ?? []
+        context: Qt.ApplicationShortcut
+        onActivated: window.toggleWindowMenu()
     }
 
     Shortcut {

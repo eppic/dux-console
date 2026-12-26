@@ -112,6 +112,7 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"newTab", {"Ctrl+Shift+T"}},
 	    {"newWindow", {"Ctrl+Shift+N"}},
 	    {"closeTab", {"Ctrl+Shift+W"}},
+	    {"closeWindow", {"Ctrl+Shift+Q"}},
 	    {"nextTab", {"Ctrl+Tab", "Ctrl+Shift+PgDown"}},
 	    {"previousTab", {"Ctrl+Shift+Tab", "Ctrl+Shift+PgUp"}},
 	    {"copy", {"Ctrl+Shift+C"}},
@@ -125,6 +126,8 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"zoomOut", {"Ctrl+-"}},
 	    {"zoomReset", {"Ctrl+0"}},
 	    {"fullscreen", {"Ctrl+Return", "F11"}},
+	    {"openFileManager", {}},
+	    {"toggleMenu", {}},
 	};
 	for (int i = 1; i <= 9; i++) m[QStringLiteral("gotoTab%1").arg(i)] = {QStringLiteral("Alt+%1").arg(i)};
 	return m;
@@ -173,6 +176,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.number("paddingY", 0, 1000, v.paddingY);
 	r.choice("tabBar", {"always", "multiple"}, v.tabBar);
 	r.choice("newTabButton", {"left", "right", "off"}, v.newTabButton);
+	r.flag("menuButton", v.menuButton);
 	r.choice("newTabDirectory", {"active", "home"}, v.newTabDirectory);
 	r.choice("newWindowDirectory", {"active", "home"}, v.newWindowDirectory);
 	r.choice("scrollbar", {"auto", "always", "never"}, v.scrollbar);

@@ -1143,6 +1143,12 @@ QString TerminalItem::currentDirectory() const {
 	return QFileInfo(QStringLiteral("/proc/%1/cwd").arg(this->mPty.pid())).symLinkTarget();
 }
 
+bool TerminalItem::openDirectory() const {
+	const auto dir = this->currentDirectory();
+	if (dir.isEmpty() || !QFileInfo(dir).isDir()) return false; // the program ended or the directory was deleted
+	return QDesktopServices::openUrl(QUrl::fromLocalFile(dir));
+}
+
 void TerminalItem::checkDirectory() {
 	const auto dir = this->currentDirectory();
 	QString name;

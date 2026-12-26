@@ -198,6 +198,17 @@ private slots:
 		QCOMPARE(v.newTabButton, QString("left"));
 	}
 
+	void menuButton() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.menuButton);
+		QVERIFY(ConsoleSettings::parse(R"({"menuButton": false})", v));
+		QVERIFY(!v.menuButton);
+		QStringList problems;
+		QVERIFY(ConsoleSettings::parse(R"({"menuButton": "left"})", v, nullptr, &problems));
+		QVERIFY(v.menuButton);
+		QCOMPARE(problems.size(), 1);
+	}
+
 	void newWindowDirectoryModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.newWindowDirectory, QString("active"));
@@ -265,6 +276,9 @@ private slots:
 		QCOMPARE(k.at("newTab"), QStringList{"Ctrl+Shift+T"});
 		QCOMPARE(k.at("closeTab"), QStringList{"Ctrl+Shift+W"});
 		QCOMPARE(k.at("newWindow"), QStringList{"Ctrl+Shift+N"});
+		QCOMPARE(k.at("closeWindow"), QStringList{"Ctrl+Shift+Q"});
+		QVERIFY(k.at("openFileManager").isEmpty());
+		QVERIFY(k.at("toggleMenu").isEmpty());
 		QVERIFY(k.at("nextTab").contains("Ctrl+Tab"));
 		QVERIFY(k.at("previousTab").contains("Ctrl+Shift+PgUp"));
 		QCOMPARE(k.at("gotoTab1"), QStringList{"Alt+1"});

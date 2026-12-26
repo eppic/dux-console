@@ -225,6 +225,8 @@ public:
 	// it with the desktop's default program. False if it may not be or did not open.
 	Q_INVOKABLE bool canOpenLink(const QString& link) const;
 	Q_INVOKABLE bool openLink(const QString& link) const;
+	// Shows the directory the program is in with the desktop's file manager.
+	Q_INVOKABLE bool openDirectory() const;
 
 signals:
 	void fontChanged();
