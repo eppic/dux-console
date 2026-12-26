@@ -9,7 +9,7 @@ pkgrel=1
 pkgdesc="Minimal terminal emulator in the Dux look"
 arch=('x86_64' 'aarch64')
 license=('unknown' 'MIT')
-depends=('dux-qt-runtime' 'libghostty-vt>=1.1.0' 'qt6-base' 'qt6-declarative' 'gcc-libs' 'glibc')
+depends=('dux-qt-runtime' 'libghostty-vt>=1.1.0' 'libcanberra' 'qt6-base' 'qt6-declarative' 'gcc-libs' 'glibc')
 makedepends=('cmake' 'ninja' 'git' 'pkgconf')
 checkdepends=('bash')
 provides=('starch-console')

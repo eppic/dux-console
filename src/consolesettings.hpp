@@ -38,6 +38,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString zoomScope READ zoomScope NOTIFY changed)
 	Q_PROPERTY(bool zoomWheel READ zoomWheel NOTIFY changed)
 	Q_PROPERTY(bool zoomHint READ zoomHint NOTIFY changed)
+	Q_PROPERTY(QString bell READ bell NOTIFY changed)
 	Q_PROPERTY(bool copyHint READ copyHint NOTIFY changed)
 	Q_PROPERTY(bool linkUnderlineAll READ linkUnderlineAll NOTIFY changed)
 	Q_PROPERTY(QString newTabPosition READ newTabPosition NOTIFY changed)
@@ -73,6 +74,7 @@ public:
 		QString zoomScope = QStringLiteral("tab"); // tab | window | all: what zooming changes; it starts at fontSize
 		bool zoomWheel = true; // Ctrl+wheel zooms
 		bool zoomHint = true;  // the zoom level shows for a moment after it changed
+		QString bell = QStringLiteral("visual"); // visual | sound | both | off: visual marks the tab and the window
 		bool copyHint = true;  // "Copied to clipboard" shows for a moment after copying
 		bool linkUnderlineAll = true; // every link on screen is underlined while the link keys are held
 		QString newTabPosition = QStringLiteral("next"); // next | end: where a new tab goes
@@ -118,6 +120,7 @@ public:
 	[[nodiscard]] QString zoomScope() const { return this->mValues.zoomScope; }
 	[[nodiscard]] bool zoomWheel() const { return this->mValues.zoomWheel; }
 	[[nodiscard]] bool zoomHint() const { return this->mValues.zoomHint; }
+	[[nodiscard]] QString bell() const { return this->mValues.bell; }
 	[[nodiscard]] bool copyHint() const { return this->mValues.copyHint; }
 	[[nodiscard]] bool linkUnderlineAll() const { return this->mValues.linkUnderlineAll; }
 	[[nodiscard]] QString newTabPosition() const { return this->mValues.newTabPosition; }

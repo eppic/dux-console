@@ -439,6 +439,7 @@ private:
 	// Synchronized output (mode 2026): while a program holds the screen, painting repeats the last
 	// complete frame, which is copied when the hold begins. Guarded by mTermLock.
 	bool mHeld = false;
+	QElapsedTimer mLastBell; // guarded by mTermLock, like every callback
 	uint64_t mHoldCount = 0;  // tells holds apart
 	bool mFrameFresh = false; // a frame was copied that the UI has not heard of yet
 	uint64_t mTimedHold = 0;  // the hold mHoldTimeout runs for (UI thread)

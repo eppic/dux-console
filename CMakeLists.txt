@@ -17,7 +17,12 @@ set(STARCH_CONSOLE_SHELL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/quickshell"
 # libghostty-vt is a system dependency (Arch: `libghostty-vt`).
 pkg_check_modules(GHOSTTY_VT REQUIRED IMPORTED_TARGET libghostty-vt>=1.1.0)
 
+# The desktop's bell sound.
+pkg_check_modules(CANBERRA REQUIRED IMPORTED_TARGET libcanberra)
+
 add_library(starch-console-core STATIC
+    src/bell.cpp
+    src/bell.hpp
     src/clipboardcache.cpp
     src/clipboardcache.hpp
     src/closeguard.cpp
@@ -38,7 +43,7 @@ add_library(starch-console-core STATIC
     src/terminalitem.hpp
 )
 target_include_directories(starch-console-core PUBLIC src)
-target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT)
+target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT PkgConfig::CANBERRA)
 
 add_executable(starch-console src/main.cpp)
 target_compile_definitions(starch-console PRIVATE

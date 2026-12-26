@@ -11,6 +11,7 @@
 #include <QtQml/qqml.h>
 #include <dux-qt-runtime/dux_qt_runtime.h>
 
+#include "bell.hpp"
 #include "closeguard.hpp"
 #include "consolesettings.hpp"
 #include "launchoptions.hpp"
@@ -72,6 +73,9 @@ int main(int argc, char** argv) {
 	});
 	qmlRegisterSingletonType<CloseGuard>("Starch.Console", 1, 0, "CloseGuard", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new CloseGuard();
+	});
+	qmlRegisterSingletonType<Bell>("Starch.Console", 1, 0, "Bell", [](QQmlEngine*, QJSEngine*) -> QObject* {
+		return new Bell();
 	});
 
 	// QML UI directory: $STARCH_CONSOLE_SHELL, then the installed copy next to the binary

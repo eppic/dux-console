@@ -38,6 +38,7 @@ constexpr int MaxLinkRows = 20;       // how far up and down a link is followed 
 
 constexpr int StartFallbackMs = 1000;
 constexpr int HoldTimeoutMs = 1000; // a program that holds the screen longer than this lost track of it
+constexpr int BellIntervalMs = 100;
 // A shell that fails within this time never came up (Ghostty: 250 ms; the end is noticed up to 200 ms late).
 constexpr int ShellFailureMs = 450;
 constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
@@ -905,6 +906,9 @@ void TerminalItem::cbWritePty(GhosttyTerminal /*terminal*/, void* user, const ui
 
 void TerminalItem::cbBell(GhosttyTerminal /*terminal*/, void* user) {
 	auto* self = static_cast<TerminalItem*>(user);
+	// Binary output can hold thousands of bells.
+	if (self->mLastBell.isValid() && self->mLastBell.elapsed() < BellIntervalMs) return;
+	self->mLastBell.start();
 	QMetaObject::invokeMethod(self, &TerminalItem::bell, Qt::QueuedConnection);
 }
 

@@ -187,6 +187,17 @@ private slots:
 		QVERIFY(!v.copyHint);
 	}
 
+	void bellModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.bell, QString("visual"));
+		for (const auto* mode: {"sound", "both", "off", "visual"}) {
+			QVERIFY(ConsoleSettings::parse(QStringLiteral(R"({"bell": "%1"})").arg(mode).toUtf8(), v));
+			QCOMPARE(v.bell, QString(mode));
+		}
+		QVERIFY(ConsoleSettings::parse(R"({"bell": "loud"})", v));
+		QCOMPARE(v.bell, QString("visual"));
+	}
+
 	void programClipboardModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.programClipboard, QString("write"));

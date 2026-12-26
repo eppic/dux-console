@@ -89,6 +89,7 @@ FloatingWindow {
             "title": "",
             "customTitle": title ?? "",
             "waited": false,
+            "bell": false,
             "directory": "",
             "cwd": cwd,
             "argsJson": command?.length > 0 ? JSON.stringify(command) : ""
@@ -242,6 +243,7 @@ FloatingWindow {
         if (tabs.count === 0)
             return;
         currentIndex = Math.max(0, Math.min(tabs.count - 1, index));
+        tabs.setProperty(currentIndex, "bell", false);
         if (!cycling) {
             tabCycle = null;
             noteRecent();
@@ -249,6 +251,20 @@ FloatingWindow {
         refreshPane();
         refreshTitle();
         focusTerminal();
+    }
+
+    // A program rang the bell. settings.json "bell": "visual" (the default) marks a tab in the
+    // background until it is opened and an unfocused window as urgent, "sound" plays the desktop's bell.
+    function ringBell(id) {
+        const mode = AppSettings.bell;
+        if (mode === "visual" || mode === "both") {
+            const index = indexOfTab(id);
+            if (index >= 0 && index !== currentIndex)
+                tabs.setProperty(index, "bell", true);
+            Bell.alert();
+        }
+        if (mode === "sound" || mode === "both")
+            Bell.play();
     }
 
     function noteRecent() {
@@ -484,7 +500,8 @@ FloatingWindow {
             tabInfo: (index, model) => ({
                         // Blank until the shell sets a title or its folder is known, so "Terminal" does not flash up on every new tab.
                         "title": model.customTitle || model.title || model.directory || (model.waited ? I18n.tr("Terminal", "tab title before the shell sets one") : ""),
-                        "icon": "terminal"
+                        "icon": "terminal",
+                        "marked": model.bell
                     })
             onActivated: index => window.selectTab(index)
             onCloseRequested: index => window.closeTab(index)
@@ -585,6 +602,7 @@ FloatingWindow {
                 }
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onControlReleased: window.endTabCycle()
+                onBell: window.ringBell(tabId)
                 sharedZoom: window.zoom
                 // Shown in the tab on screen, also when a program in another one copied.
                 onCopied: window.currentPane?.showCopied()

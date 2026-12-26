@@ -775,6 +775,14 @@ private slots:
 		QTRY_COMPARE_WITH_TIMEOUT(QGuiApplication::clipboard()->text(), QString::fromUtf8("grüße\nline 2"), 3000);
 	}
 
+	void ringsTheBellAtMostTenTimesASecond() {
+		auto t = make("read x; printf '\\a\\a\\a\\a'; sleep 0.3; printf '\\a'; printf '\\033]0;x\\a'; echo done; sleep 5");
+		QSignalSpy bell(t.get(), &TerminalItem::bell);
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(bell.count(), 2, 1000); // the one that ends a title does not count
+	}
+
 	void tellsWhenSomethingWasCopied() {
 		auto t = make("read x; printf '\\033]52;p;aGk=\\a\\033]52;c;aGk=\\adone'; sleep 5");
 		QSignalSpy copied(t.get(), &TerminalItem::copied);
