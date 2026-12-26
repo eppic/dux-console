@@ -555,6 +555,7 @@ FloatingWindow {
                 required property int index
 
                 anchors.fill: parent
+                anchors.bottomMargin: endBarHeight
                 visible: index === window.currentIndex
                 // The current terminal owns the keyboard from the first frame on.
                 focus: index === window.currentIndex

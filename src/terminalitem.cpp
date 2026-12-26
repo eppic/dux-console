@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <climits>
+#include <csignal>
 #include <cstring>
 #include <utility>
 
@@ -18,6 +19,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QStyleHints>
 #include <QThread>
 
@@ -35,6 +37,8 @@ constexpr int MaxLinkRows = 20;       // how far up and down a link is followed 
 
 constexpr int StartFallbackMs = 1000;
 constexpr int HoldTimeoutMs = 1000; // a program that holds the screen longer than this lost track of it
+// A shell that fails within this time never came up (Ghostty: 250 ms; the end is noticed up to 200 ms late).
+constexpr int ShellFailureMs = 450;
 constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
 // Set on a window once it was shown: terminals added to it later start right away.
 constexpr const char* WindowShownProperty = "starchConsoleShown";
@@ -185,6 +189,19 @@ bool isModifierKey(int key) {
 	case Qt::Key_ScrollLock: return true;
 	default: return false;
 	}
+}
+
+const QStringList& knownShells() {
+	static const QStringList shells = {"bash", "zsh", "fish", "nu", "elvish", "xonsh", "ksh", "mksh", "tcsh", "dash", "sh"};
+	return shells;
+}
+
+// A shell to type in, not one that runs a script or a -c command.
+bool isInteractiveShell(const QString& program, const QStringList& args) {
+	if (!knownShells().contains(program.section('/', -1))) return false;
+	return std::all_of(args.begin(), args.end(), [](const QString& a) {
+		return a.startsWith('-') && (a.startsWith(QLatin1String("--")) ? !a.startsWith(QLatin1String("--command")) : !a.contains('c'));
+	});
 }
 
 GhosttyPoint point(GhosttyPointTag tag, int x, int y) {
@@ -470,6 +487,12 @@ void TerminalItem::setMouseShiftCapture(const QString& v) {
 	this->updateHoveredLink();
 }
 
+void TerminalItem::setKeepOpen(const QString& v) {
+	if (v == this->mKeepOpen) return;
+	this->mKeepOpen = v;
+	emit this->keepOpenChanged();
+}
+
 void TerminalItem::setArguments(const QStringList& v) {
 	if (v == this->mArguments) return;
 	this->mArguments = v;
@@ -638,6 +661,14 @@ bool TerminalItem::eventFilter(QObject* watched, QEvent* event) {
 	return QQuickPaintedItem::eventFilter(watched, event);
 }
 
+QString TerminalItem::startDirectory() const {
+	const auto& cwd = this->mWorkingDirectory;
+	if (cwd.isEmpty() || cwd == QLatin1String("home")) return QDir::homePath();
+	if (cwd == QLatin1String("inherit")) return {};
+	if (cwd.startsWith(QLatin1String("~/"))) return QDir::homePath() + cwd.mid(1);
+	return cwd;
+}
+
 void TerminalItem::ensureStarted(bool force) {
 	if (this->mStarted || !this->mComplete || this->width() <= 0 || this->height() <= 0) return;
 	if (!force && !this->windowShown()) {
@@ -660,15 +691,13 @@ void TerminalItem::ensureStarted(bool force) {
 			args = *parts;
 		}
 	}
-	if (program.isEmpty()) {
+	const bool defaultShell = program.isEmpty();
+	if (defaultShell) {
 		program = qEnvironmentVariable("SHELL");
 		if (program.isEmpty()) program = QStringLiteral("/bin/sh");
 	}
 
-	QString cwd = this->mWorkingDirectory;
-	if (cwd.isEmpty() || cwd == QLatin1String("home")) cwd = QDir::homePath();
-	else if (cwd == QLatin1String("inherit")) cwd.clear();
-	else if (cwd.startsWith(QLatin1String("~/"))) cwd = QDir::homePath() + cwd.mid(1);
+	const auto cwd = this->startDirectory();
 
 	const QStringList env = {
 	    QStringLiteral("TERM=") + QLatin1String(TermName),
@@ -676,6 +705,9 @@ void TerminalItem::ensureStarted(bool force) {
 	    QStringLiteral("TERM_PROGRAM=starch-console"),
 	};
 
+	this->mProgram = program;
+	this->mInteractiveShell = defaultShell || isInteractiveShell(program, args);
+	this->mRuntime.start();
 	if (this->mPty.start(program, args, cwd, env, this->mCols, this->mRows)) {
 		this->mPty.resize(this->mCols, this->mRows, static_cast<int>(this->width()), static_cast<int>(this->height()));
 		emit this->runningChanged();
@@ -745,7 +777,78 @@ void TerminalItem::terminalChanged() {
 
 void TerminalItem::onPtyFinished(int code) {
 	emit this->runningChanged();
-	emit this->exited(code);
+	this->mExitCode = code;
+
+	bool keep = this->mKeepOpen == QLatin1String("always");
+	if (this->mKeepOpen == QLatin1String("error") && code != 0) {
+		// Ctrl+C was meant to end it.
+		if (this->mInteractiveShell) keep = this->mRuntime.elapsed() <= ShellFailureMs;
+		else keep = code != 128 + SIGINT;
+	}
+	if (!keep) {
+		emit this->exited(code);
+		return;
+	}
+
+	static constexpr int Crashes[] = {SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV, SIGSYS};
+	const int signal = code - 128; // how shells pass on a signal, and Pty too
+	this->mEndNumber = code;
+	if (code == 0) {
+		this->mEndReason = QStringLiteral("success");
+	} else if (code == 127 && this->programMissing()) {
+		this->mEndReason = QStringLiteral("notFound");
+	} else if (signal > 0 && signal <= SIGSYS) {
+		this->mEndReason = std::ranges::find(Crashes, signal) != std::end(Crashes) ? QStringLiteral("crash") : QStringLiteral("signal");
+		this->mEndNumber = signal;
+	} else {
+		this->mEndReason = QStringLiteral("code");
+	}
+	this->mEnded = true;
+	emit this->endedChanged();
+	this->updateHoveredLink();
+	this->updatePointerShape();
+	this->update();
+}
+
+// Whether the program could not be started because there is none (its own exit code can be 127 too).
+bool TerminalItem::programMissing() const {
+	if (!this->mProgram.contains('/')) return QStandardPaths::findExecutable(this->mProgram).isEmpty();
+	const QFileInfo file(QDir(this->startDirectory()), this->mProgram);
+	return !file.isFile();
+}
+
+void TerminalItem::dismiss() {
+	if (this->mEnded) emit this->exited(this->mExitCode);
+}
+
+void TerminalItem::restart() {
+	if (!this->mEnded) return;
+	// The program had no chance to clean up if it crashed: end what it was in the middle of, leave
+	// its full screen and turn off what it switched on. The history stays.
+	QByteArray reset = "\x18";
+	if (this->altScreen()) reset += "\x1b[?1049l";
+	reset += "\x1b" "7\x1b[r\x1b" "8"                                // scroll region (that moves the cursor)
+	         "\x1b[0m\x1b(B\x0f\x1b[4l\x1b[?7h\x1b[?25h\x1b[0 q"    // style, charset, insert, wrap, cursor
+	         "\x1b[?1l\x1b>\x1b[<99u\x1b[>4;0m"                     // cursor keys, keypad, Kitty keyboard, modifyOtherKeys
+	         "\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l"            // mouse
+	         "\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[>0s"
+	         "\x1b[?1004l\x1b[?2004l\x1b[?2026l\x1b[?2031l"         // focus, paste, synchronized output, light/dark
+	         "\x1b]8;;\x1b\\\x1b]22;text\x1b\\";                    // link, pointer
+	{
+		const auto lock = this->lockTerminal();
+		this->writeToTerminal(reset);
+		uint16_t column = 0;
+		ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_CURSOR_X, &column);
+		if (column > 0) this->writeToTerminal("\r\n");
+	}
+	this->mEnded = false;
+	this->mStarted = false;
+	this->mKeysDown.clear();
+	this->mMouseButtonsDown = 0;
+	emit this->endedChanged();
+	this->setScrollOffset(0);
+	this->onOutputParsed();
+	this->ensureStarted(true);
 }
 
 // ---- libghostty-vt callbacks ------------------------------------------------------
@@ -1026,8 +1129,7 @@ void TerminalItem::copyAll() {
 // prompt gets Ctrl+L and redraws the whole prompt itself; anything else keeps the
 // cursor's line, moved to the top. Full-screen apps own their screen, so nothing happens there.
 bool TerminalItem::runsShell() const {
-	static const QStringList shells = {"bash", "zsh", "fish", "nu", "elvish", "xonsh", "ksh", "mksh", "tcsh", "dash", "sh"};
-	return shells.contains(this->programName());
+	return knownShells().contains(this->programName());
 }
 
 QString TerminalItem::programName() const {
@@ -1314,7 +1416,7 @@ void TerminalItem::paint(QPainter* p) {
 	// cursor
 	this->mCursorBlinking = cursor.blinking;
 	const bool focused = this->hasActiveFocus();
-	if (cursor.visible && cursor.viewport_has_value && (!cursor.blinking || !focused || this->mBlinkOn)) {
+	if (cursor.visible && !this->mEnded && cursor.viewport_has_value && (!cursor.blinking || !focused || this->mBlinkOn)) {
 		int col = cursor.viewport_x;
 		int width = cursorCell.width;
 		if (cursor.wide_tail && col > 0) {
@@ -1424,6 +1526,14 @@ void TerminalItem::keyPressEvent(QKeyEvent* e) {
 	if (shift && !ctrl && key == Qt::Key_PageUp) { this->setScrollOffset(this->scrollOffset() + this->mRows - 1); emit this->scrolledByUser(); e->accept(); return; }
 	if (shift && !ctrl && key == Qt::Key_PageDown) { this->setScrollOffset(this->scrollOffset() - (this->mRows - 1)); emit this->scrolledByUser(); e->accept(); return; }
 
+	// Nobody is listening any more: Enter closes, other keys do not throw the output away.
+	if (this->mEnded) {
+		const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
+		if (enter && !(m & ~Qt::KeypadModifier) && !e->isAutoRepeat()) this->dismiss();
+		e->accept();
+		return;
+	}
+
 	this->clearSelection();
 	this->setScrollOffset(0);
 	this->mBlinkOn = true;
@@ -1480,6 +1590,7 @@ GhosttyPoint TerminalItem::viewportPoint(const QPointF& p) const {
 }
 
 bool TerminalItem::mouseTracking() const {
+	if (this->mEnded) return false; // the output can be selected, whatever the program left on
 	const auto lock = this->lockTerminal();
 	bool tracking = false;
 	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
@@ -2009,7 +2120,7 @@ void TerminalItem::updatePointerShape() {
 		const auto lock = this->lockTerminal();
 		GhosttyMouseShape asked = GHOSTTY_MOUSE_SHAPE_TEXT;
 		ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE, &asked);
-		shape = cursorShape(asked);
+		shape = this->mEnded ? Qt::IBeamCursor : cursorShape(asked);
 	}
 	if (shape == this->mPointerShape) return;
 	this->mPointerShape = shape;

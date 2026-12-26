@@ -81,6 +81,17 @@ class TerminalItem: public QQuickPaintedItem {
 	// Who gets the mouse with Shift held while an app takes the mouse: "app" gives it to an app that
 	// asks for it (XTSHIFTESCAPE), "never" always keeps it for selecting, links and the menu.
 	Q_PROPERTY(QString mouseShiftCapture READ mouseShiftCapture WRITE setMouseShiftCapture NOTIFY mouseShiftCaptureChanged)
+	// What happens when the program ends: "error" keeps the terminal with its output when that was a
+	// failure, "always" keeps it every time, "never" does not. A shell counts as failed only right
+	// after its start, as it ends with the code of its last command. A kept terminal has `ended`
+	// set; otherwise, and once the user is done with a kept one (Enter), exited() is sent.
+	Q_PROPERTY(QString keepOpen READ keepOpen WRITE setKeepOpen NOTIFY keepOpenChanged)
+	Q_PROPERTY(bool ended READ ended NOTIFY endedChanged)
+	// How a kept program ended: "success", "code", "crash", "signal" (stopped by one) or "notFound";
+	// the exit code or signal number that goes with it, and the program's name.
+	Q_PROPERTY(QString endReason READ endReason NOTIFY endedChanged)
+	Q_PROPERTY(int endNumber READ endNumber NOTIFY endedChanged)
+	Q_PROPERTY(QString endedProgram READ endedProgram NOTIFY endedChanged)
 	// The link under the pointer while the keys that open it are held, empty without one; where it
 	// is drawn, in item coordinates (rows it spans are covered whole); and whether it may be opened.
 	Q_PROPERTY(QString hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
@@ -152,6 +163,12 @@ public:
 	[[nodiscard]] QString hoveredLink() const { return this->mHoverLink.uri; }
 	[[nodiscard]] QRectF hoveredLinkRect() const;
 	[[nodiscard]] bool hoveredLinkOpenable() const;
+	[[nodiscard]] QString keepOpen() const { return this->mKeepOpen; }
+	void setKeepOpen(const QString& v);
+	[[nodiscard]] bool ended() const { return this->mEnded; }
+	[[nodiscard]] QString endReason() const { return this->mEndReason; }
+	[[nodiscard]] int endNumber() const { return this->mEndNumber; }
+	[[nodiscard]] QString endedProgram() const { return this->mProgram.section('/', -1); }
 	[[nodiscard]] QString command() const { return this->mCommand; }
 	void setCommand(const QString& v);
 	[[nodiscard]] QStringList arguments() const { return this->mArguments; }
@@ -183,6 +200,10 @@ public:
 	Q_INVOKABLE void clearScreen();
 	// Start the program now instead of when the window first shows (see ensureStarted).
 	Q_INVOKABLE void start();
+	// Runs a program that ended and was kept again; its output stays in the history.
+	Q_INVOKABLE void restart();
+	// Done with a kept terminal: sends exited().
+	Q_INVOKABLE void dismiss();
 	// Marks every match of `text` and makes the one nearest above the bottom of the view current.
 	// An empty text ends the search. Nothing is found while a full-screen app shows.
 	Q_INVOKABLE void search(const QString& text, bool caseSensitive, bool wholeWord, bool regex);
@@ -217,6 +238,8 @@ signals:
 	void searchChanged();
 	void linkClickChanged();
 	void mouseShiftCaptureChanged();
+	void keepOpenChanged();
+	void endedChanged();
 	void zoomWheelChanged();
 	void linkUnderlineAllChanged();
 	// Ctrl went up in this terminal's window (ends Ctrl+Tab through recent tabs).
@@ -284,6 +307,8 @@ private:
 	// waiting for the window.
 	void ensureStarted(bool force = false);
 	[[nodiscard]] bool windowShown() const;
+	// Where the program starts; empty for this app's own directory.
+	[[nodiscard]] QString startDirectory() const;
 	void refreshScrollState();
 	// History is compressed in small steps once nothing wrote or read it for a moment (as Ghostty
 	// does); reading compressed history unpacks it by itself.
@@ -474,6 +499,15 @@ private:
 	int mCols = 80;
 	int mRows = 24;
 	bool mStarted = false;
+	QString mKeepOpen = QStringLiteral("error");
+	QString mProgram;             // as started
+	bool mInteractiveShell = false;
+	QElapsedTimer mRuntime;
+	bool mEnded = false;
+	int mExitCode = 0;
+	QString mEndReason;
+	int mEndNumber = 0;
+	[[nodiscard]] bool programMissing() const;
 	QTimer mStartFallback; // starts the program anyway if the window is never shown
 	QTimer mDirectoryCheck; // reads the working directory again after output
 	QString mDirectoryName;

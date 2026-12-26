@@ -9,6 +9,7 @@
 #include <QWheelEvent>
 #include <QSignalSpy>
 #include <QStyleHints>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QThread>
 
@@ -162,10 +163,112 @@ private slots:
 
 	void reportsExitCode() {
 		auto t = make("exit 7");
+		t->setKeepOpen("never");
 		QSignalSpy spy(t.get(), &TerminalItem::exited);
 		QVERIFY(spy.wait(3000));
 		QCOMPARE(spy.first().first().toInt(), 7);
 		QVERIFY(!t->running());
+	}
+
+	void staysOpenWhenAProgramFails() {
+		auto t = make("echo broken; exit 2");
+		QSignalSpy exited(t.get(), &TerminalItem::exited);
+		QTRY_VERIFY_WITH_TIMEOUT(t->ended(), 3000);
+		QCOMPARE(t->endReason(), QString("code"));
+		QCOMPARE(t->endNumber(), 2);
+		QCOMPARE(t->endedProgram(), QString("sh"));
+		QVERIFY(t->screenText().contains("broken"));
+		QVERIFY(t->runningCommands().isEmpty());
+		QCOMPARE(exited.count(), 0);
+
+		// Only Enter closes it.
+		key(t.get(), Qt::Key_A, Qt::NoModifier, "a");
+		key(t.get(), Qt::Key_Return, Qt::ShiftModifier, "\r");
+		t->sendText("x");
+		QCOMPARE(exited.count(), 0);
+		key(t.get(), Qt::Key_Return, Qt::NoModifier, "\r");
+		QCOMPARE(exited.count(), 1);
+		QCOMPARE(exited.first().first().toInt(), 2);
+	}
+
+	void saysHowAProgramEnded_data() {
+		QTest::addColumn<QStringList>("program");
+		QTest::addColumn<QString>("reason");
+		QTest::addColumn<int>("number");
+		QTest::newRow("crash") << QStringList {"/bin/sh", "-c", "kill -SEGV $$"} << "crash" << 11;
+		QTest::newRow("killed") << QStringList {"/bin/sh", "-c", "kill -KILL $$"} << "signal" << 9;
+		QTest::newRow("missing") << QStringList {"no-such-program-here"} << "notFound" << 127;
+		QTest::newRow("missing path") << QStringList {"./no/such/program"} << "notFound" << 127;
+		QTest::newRow("127 of its own") << QStringList {"/bin/sh", "-c", "exit 127"} << "code" << 127;
+		QTest::newRow("shell that does not start") << QStringList {"/bin/sh", "--no-such-option"} << "code" << 2;
+	}
+
+	void saysHowAProgramEnded() {
+		QFETCH(QStringList, program);
+		auto t = std::make_unique<TestItem>();
+		t->setArguments(program);
+		t->setSize({640, 320});
+		t->complete();
+		t->start();
+		QTRY_VERIFY_WITH_TIMEOUT(t->ended(), 3000);
+		QTEST(t->endReason(), "reason");
+		QTEST(t->endNumber(), "number");
+	}
+
+	void closesAfterSuccessCtrlCAndShells() {
+		for (const auto& script: {"exit 0", "kill -INT $$"}) {
+			auto t = make(script);
+			QSignalSpy exited(t.get(), &TerminalItem::exited);
+			QTRY_COMPARE_WITH_TIMEOUT(exited.count(), 1, 3000);
+			QVERIFY(!t->ended());
+		}
+		// A shell ends with the code of its last command; that is no failure of the shell.
+		auto shell = std::make_unique<TestItem>();
+		shell->setArguments({"/bin/sh"});
+		shell->setSize({640, 320});
+		shell->complete();
+		shell->start();
+		QSignalSpy exited(shell.get(), &TerminalItem::exited);
+		QTest::qWait(600);
+		shell->sendText("false; exit\n");
+		QTRY_COMPARE_WITH_TIMEOUT(exited.count(), 1, 3000);
+		QCOMPARE(exited.first().first().toInt(), 1);
+		QVERIFY(!shell->ended());
+	}
+
+	void keepsEveryProgramWhenAsked() {
+		auto t = make("true");
+		t->setKeepOpen("always");
+		QTRY_VERIFY_WITH_TIMEOUT(t->ended(), 3000);
+		QCOMPARE(t->endReason(), QString("success"));
+	}
+
+	void restartsAnEndedProgramOnACleanScreen() {
+		// A "crash" in full screen with the mouse, the Kitty keyboard and a scroll region on.
+		QTemporaryDir dir;
+		const auto flag = dir.filePath("second");
+		auto t = make(QStringLiteral("if [ -e %1 ]; then echo again; stty raw -echo; head -c 1 | od -An -tx1; sleep 5; fi; touch %1; "
+		                             "printf 'first run\\n\\033[?1049h\\033[?1000h\\033[>1u\\033[2;4r\\033]22;wait\\033\\\\full'; exit 3").arg(flag));
+		QTRY_VERIFY_WITH_TIMEOUT(t->ended(), 3000);
+		QVERIFY(t->altScreen());
+		QCOMPARE(t->cursor().shape(), Qt::IBeamCursor);
+		// What it left on does not keep the mouse from selecting.
+		const auto at = cellCenter(t.get(), 1, 1);
+		mouse(t.get(), QEvent::MouseButtonPress, at, Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseMove, at + QPointF(30, 0), Qt::LeftButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, at + QPointF(30, 0), Qt::LeftButton);
+		QVERIFY(t->hasSelection());
+
+		t->restart();
+		QVERIFY(!t->ended());
+		QVERIFY(t->running());
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("again"), 3000);
+		QVERIFY(!t->altScreen());
+		QVERIFY(t->screenText().contains("first run"));
+		QTest::qWait(100);
+		key(t.get(), Qt::Key_Escape, Qt::NoModifier, "\x1b"); // one byte again, not CSI 27 u
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("1b"), 3000);
+		QCOMPARE(t->cursor().shape(), Qt::IBeamCursor);
 	}
 
 	void keepsOutputWrittenJustBeforeExit() {

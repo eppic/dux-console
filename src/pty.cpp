@@ -119,6 +119,8 @@ bool Pty::start(
 	if (::pipe2(this->mWake, O_CLOEXEC) == 0) {
 		this->mReader = std::thread([this] { this->readLoop(); });
 	}
+	delete this->mWriteNotifier; // of a program that ended before
+	this->mPending.clear();
 	this->mWriteNotifier = new QSocketNotifier(fd, QSocketNotifier::Write, this);
 	this->mWriteNotifier->setEnabled(false);
 	QObject::connect(this->mWriteNotifier, &QSocketNotifier::activated, this, &Pty::onWritable);

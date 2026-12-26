@@ -24,6 +24,7 @@ Singleton {
     readonly property string newTabDirectory: config.newTabDirectory
     readonly property string scrollbar: config.scrollbar
     readonly property string confirmClose: config.confirmClose
+    readonly property string keepTabOpen: config.keepTabOpen
     readonly property string findBarPosition: config.findBarPosition
     readonly property string allAction: config.allAction
     readonly property string linkClick: config.linkClick

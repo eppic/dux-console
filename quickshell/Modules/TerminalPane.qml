@@ -26,6 +26,7 @@ TerminalView {
     scrollbackMemory: AppSettings.scrollbackMemory
     paddingX: AppSettings.paddingX
     paddingY: AppSettings.paddingY
+    keepOpen: AppSettings.keepTabOpen
     linkClick: AppSettings.linkClick
     mouseShiftCapture: AppSettings.mouseShiftCapture
     zoomWheel: AppSettings.zoomWheel
@@ -83,6 +84,18 @@ TerminalView {
     }
 
     LinkHint {
+        terminal: pane
+    }
+
+    // Below the terminal, which makes room for it: the last lines are the interesting ones.
+    readonly property real endBarHeight: endBar.height
+
+    EndBar {
+        id: endBar
+
+        anchors.top: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
         terminal: pane
     }
 

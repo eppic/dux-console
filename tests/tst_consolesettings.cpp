@@ -180,6 +180,15 @@ private slots:
 		QCOMPARE(v.linkClick, QString("ctrl"));
 	}
 
+	void keepTabOpenModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.keepTabOpen, QString("error"));
+		for (const auto* mode: {"always", "never", "error"}) {
+			QVERIFY(ConsoleSettings::parse(QStringLiteral(R"({"keepTabOpen": "%1"})").arg(mode).toUtf8(), v));
+			QCOMPARE(v.keepTabOpen, QString(mode));
+		}
+	}
+
 	void scrollbackMemoryLimit() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.scrollbackMemory, 200);

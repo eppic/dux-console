@@ -174,6 +174,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("newTabDirectory", {"active", "home"}, v.newTabDirectory);
 	r.choice("scrollbar", {"auto", "always", "never"}, v.scrollbar);
 	r.choice("confirmClose", {"never", "running", "always"}, v.confirmClose);
+	r.choice("keepTabOpen", {"error", "always", "never"}, v.keepTabOpen);
 	r.choice("findBarPosition", {"topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"}, v.findBarPosition);
 	r.choice("allAction", {"selectAndCopy", "copy", "select"}, v.allAction);
 	r.choice("linkClick", {"ctrl", "click", "off"}, v.linkClick);
