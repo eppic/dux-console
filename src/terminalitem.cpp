@@ -385,6 +385,13 @@ void TerminalItem::setLinkClick(const QString& v) {
 	this->updateHoveredLink();
 }
 
+void TerminalItem::setMouseShiftCapture(const QString& v) {
+	if (v == this->mMouseShiftCapture) return;
+	this->mMouseShiftCapture = v;
+	emit this->mouseShiftCaptureChanged();
+	this->updateHoveredLink();
+}
+
 void TerminalItem::setArguments(const QStringList& v) {
 	if (v == this->mArguments) return;
 	this->mArguments = v;
@@ -1372,6 +1379,15 @@ bool TerminalItem::mouseTracking() const {
 	return tracking;
 }
 
+bool TerminalItem::appTakesMouse(Qt::KeyboardModifiers mods) const {
+	const auto lock = this->lockTerminal();
+	if (!this->mouseTracking()) return false;
+	if (!(mods & Qt::ShiftModifier)) return true;
+	if (this->mMouseShiftCapture == QLatin1String("never")) return false;
+	bool capture = false;
+	return ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MOUSE_SHIFT_CAPTURE, &capture) == GHOSTTY_SUCCESS && capture;
+}
+
 void TerminalItem::sendMouse(GhosttyMouseAction action, GhosttyMouseButton button, const QPointF& pos, Qt::KeyboardModifiers mods) {
 	const auto lock = this->lockTerminal();
 	ghostty_mouse_encoder_set_from_terminal(this->mMouseEncoder, this->mTerm);
@@ -1401,9 +1417,9 @@ void TerminalItem::sendMouse(GhosttyMouseAction action, GhosttyMouseButton butto
 	}
 }
 
-// Apps that turned on mouse reporting get the mouse; Shift keeps it for selecting and the menu.
+// Apps that turned on mouse reporting get the mouse; Shift mostly keeps it for selecting and the menu.
 bool TerminalItem::forwardMouse(QMouseEvent* e, GhosttyMouseAction action) {
-	if (!this->mouseTracking() || (e->modifiers() & Qt::ShiftModifier)) return false;
+	if (!this->appTakesMouse(e->modifiers())) return false;
 
 	auto buttonOf = [](Qt::MouseButton b) {
 		switch (b) {
@@ -1709,7 +1725,7 @@ void TerminalItem::wheelEvent(QWheelEvent* e) {
 		e->accept();
 		return;
 	}
-	if (this->mouseTracking() && !force) {
+	if (this->appTakesMouse(e->modifiers())) {
 		const auto button = steps > 0 ? GHOSTTY_MOUSE_BUTTON_FOUR : GHOSTTY_MOUSE_BUTTON_FIVE;
 		for (int i = 0; i < std::abs(steps); i++) this->sendMouse(GHOSTTY_MOUSE_ACTION_PRESS, button, e->position(), e->modifiers());
 	} else if (this->altScreen() && !force) {
@@ -1746,7 +1762,7 @@ bool TerminalItem::linkKeysHeld(Qt::KeyboardModifiers mods) const {
 	if (this->mLinkClick != QLatin1String("click")) needed |= Qt::ControlModifier;
 	if ((mods & needed) != needed) return false;
 	// An app that takes the mouse gets plain clicks; Shift keeps them here, as for selecting.
-	return !this->mouseTracking() || (mods & Qt::ShiftModifier);
+	return !this->appTakesMouse(mods);
 }
 
 TerminalItem::Link TerminalItem::linkAtPosition(const QPointF& p) const {

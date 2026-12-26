@@ -176,6 +176,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("findBarPosition", {"topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"}, v.findBarPosition);
 	r.choice("allAction", {"selectAndCopy", "copy", "select"}, v.allAction);
 	r.choice("linkClick", {"ctrl", "click", "off"}, v.linkClick);
+	r.choice("mouseShiftCapture", {"app", "never"}, v.mouseShiftCapture);
 	r.choice("zoomScope", {"tab", "window", "all"}, v.zoomScope);
 	r.flag("zoomWheel", v.zoomWheel);
 	r.flag("zoomHint", v.zoomHint);

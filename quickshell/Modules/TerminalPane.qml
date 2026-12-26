@@ -26,6 +26,7 @@ TerminalView {
     paddingX: AppSettings.paddingX
     paddingY: AppSettings.paddingY
     linkClick: AppSettings.linkClick
+    mouseShiftCapture: AppSettings.mouseShiftCapture
     zoomWheel: AppSettings.zoomWheel
     linkUnderlineAll: AppSettings.linkUnderlineAll
     command: AppSettings.command

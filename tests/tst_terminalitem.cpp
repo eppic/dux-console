@@ -559,6 +559,29 @@ private slots:
 		QCOMPARE(menu.count(), 1); // Shift wins the click back from the app
 	}
 
+	void appsMayAskForTheMouseWithShift() {
+		// XTSHIFTESCAPE (CSI > 1 s): clicks with Shift are the app's as well.
+		auto t = make("printf '\\033[?1000h\\033[?1006h\\033[>1s'; printf 'https://example.org/app\\n'; stty raw -echo; printf ready; head -c 9 | od -An -c; sleep 5", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QTest::qWait(100);
+		QSignalSpy menu(t.get(), &TerminalItem::contextMenuRequested);
+
+		// "never" keeps them here.
+		t->setMouseShiftCapture("never");
+		mouse(t.get(), QEvent::MouseButtonPress, cellCenter(t.get(), 2, 3), Qt::RightButton, Qt::ShiftModifier);
+		QCOMPARE(menu.count(), 1);
+		hover(t.get(), textAt(t.get(), "example"), Qt::ControlModifier | Qt::ShiftModifier);
+		QCOMPARE(t->hoveredLink(), QString("https://example.org/app"));
+
+		t->setMouseShiftCapture("app");
+		QCOMPARE(t->hoveredLink(), QString()); // a click would go to the app
+		mouse(t.get(), QEvent::MouseButtonPress, cellCenter(t.get(), 2, 3), Qt::LeftButton, Qt::ShiftModifier);
+		// 4 is Shift: ESC [ < 4 ; 3 ; 4 M
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().simplified().contains("033 [ < 4 ; 3 ; 4 M"), 3000);
+		QCOMPARE(menu.count(), 1);
+		QVERIFY(!t->hasSelection());
+	}
+
 	void ctrlWheelAsksToZoomInsteadOfScrolling() {
 		auto t = make("seq 1 100; sleep 3");
 		QTRY_VERIFY_WITH_TIMEOUT(t->scrollbackCount() > 50, 3000);

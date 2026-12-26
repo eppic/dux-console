@@ -75,6 +75,9 @@ class TerminalItem: public QQuickPaintedItem {
 	// Whether every link on screen is underlined while the keys that open links are held, not
 	// only the one under the pointer.
 	Q_PROPERTY(bool linkUnderlineAll MEMBER mLinkUnderlineAll NOTIFY linkUnderlineAllChanged)
+	// Who gets the mouse with Shift held while an app takes the mouse: "app" gives it to an app that
+	// asks for it (XTSHIFTESCAPE), "never" always keeps it for selecting, links and the menu.
+	Q_PROPERTY(QString mouseShiftCapture READ mouseShiftCapture WRITE setMouseShiftCapture NOTIFY mouseShiftCaptureChanged)
 	// The link under the pointer while the keys that open it are held, empty without one; where it
 	// is drawn, in item coordinates (rows it spans are covered whole); and whether it may be opened.
 	Q_PROPERTY(QString hoveredLink READ hoveredLink NOTIFY hoveredLinkChanged)
@@ -137,6 +140,8 @@ public:
 	[[nodiscard]] qreal searchCurrentMark() const { return this->mSearchCurrentMark; }
 	[[nodiscard]] QString linkClick() const { return this->mLinkClick; }
 	void setLinkClick(const QString& v);
+	[[nodiscard]] QString mouseShiftCapture() const { return this->mMouseShiftCapture; }
+	void setMouseShiftCapture(const QString& v);
 	[[nodiscard]] QString hoveredLink() const { return this->mHoverLink.uri; }
 	[[nodiscard]] QRectF hoveredLinkRect() const;
 	[[nodiscard]] bool hoveredLinkOpenable() const;
@@ -203,6 +208,7 @@ signals:
 	void scrollChanged();
 	void searchChanged();
 	void linkClickChanged();
+	void mouseShiftCaptureChanged();
 	void zoomWheelChanged();
 	void linkUnderlineAllChanged();
 	// Ctrl went up in this terminal's window (ends Ctrl+Tab through recent tabs).
@@ -279,6 +285,9 @@ private:
 	[[nodiscard]] GhosttyTerminalScrollbar scrollbar() const;
 	[[nodiscard]] bool modeEnabled(GhosttyMode mode) const;
 	[[nodiscard]] bool mouseTracking() const;
+	// Whether the mouse belongs to the app with these keys held. Shift keeps it here, unless the
+	// app asked for that as well (see mouseShiftCapture).
+	[[nodiscard]] bool appTakesMouse(Qt::KeyboardModifiers mods) const;
 	[[nodiscard]] GhosttyPoint viewportPoint(const QPointF& p) const;
 	[[nodiscard]] QString rowText(GhosttyPointTag tag, uint32_t y) const;
 	[[nodiscard]] QString formatSelection(const GhosttySelection& selection) const;
@@ -471,6 +480,7 @@ private:
 	int mWheelAccum = 0;
 
 	QString mLinkClick = QStringLiteral("ctrl");
+	QString mMouseShiftCapture = QStringLiteral("app");
 	bool mZoomWheel = true;
 	bool mLinkUnderlineAll = true;
 	bool mAllLinksShown = false;

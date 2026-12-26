@@ -180,6 +180,17 @@ private slots:
 		QCOMPARE(v.linkClick, QString("ctrl"));
 	}
 
+	void mouseShiftCaptureModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.mouseShiftCapture, QString("app"));
+		QVERIFY(ConsoleSettings::parse(R"({"mouseShiftCapture": "never"})", v));
+		QCOMPARE(v.mouseShiftCapture, QString("never"));
+		QStringList problems;
+		QVERIFY(ConsoleSettings::parse(R"({"mouseShiftCapture": "always"})", v, nullptr, &problems));
+		QCOMPARE(v.mouseShiftCapture, QString("app"));
+		QCOMPARE(problems.size(), 1);
+	}
+
 	void keybindDefaults() {
 		const auto k = ConsoleSettings::defaultKeybinds();
 		QCOMPARE(k.at("newTab"), QStringList{"Ctrl+Shift+T"});
