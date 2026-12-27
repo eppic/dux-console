@@ -57,6 +57,21 @@ Singleton {
         return config.set(key, value);
     }
 
+    readonly property var defaultKeys: config.defaultKeys
+
+    // Changes the keys of one or more actions: { action: [sequences] }.
+    function setKeybinds(keys) {
+        return config.setKeybinds(keys);
+    }
+
+    function keyText(key, modifiers) {
+        return config.keyText(key, modifiers);
+    }
+
+    function isTypingKey(key, modifiers) {
+        return config.isTypingKey(key, modifiers);
+    }
+
     function resetAll() {
         return config.resetAll();
     }

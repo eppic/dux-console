@@ -1,5 +1,7 @@
 #include <QKeySequence>
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaProperty>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -275,6 +277,79 @@ private slots:
 		QVERIFY(!(QFile::permissions(real) & QFile::ReadOther));
 	}
 
+	void setKeybindsWritesThemAtOnce() {
+		QTemporaryDir dir;
+		const auto p = dir.filePath("settings.json");
+		write(p, "{\n  \"keybinds\": {\n    \"copy\": \"Ctrl+Shift+C\",\n    \"what\": 1\n  }\n}\n");
+		ConsoleSettings s;
+		s.load(p);
+		QSignalSpy spy(&s, &ConsoleSettings::changed);
+		// Moves a key from one action to another.
+		QVERIFY(s.setKeybinds({{"copy", QStringList {}}, {"find", QStringList {"Ctrl+Shift+F", "Ctrl+Shift+C"}}}));
+		QCOMPARE(spy.count(), 1);
+		QCOMPARE(read(p), QByteArray("{\n  \"keybinds\": {\n    \"copy\": \"none\",\n    \"what\": 1,\n    \"find\": [\"Ctrl+Shift+F\", \"Ctrl+Shift+C\"]\n  }\n}\n"));
+		QVERIFY(s.keybinds().value("copy").toStringList().isEmpty());
+		QVERIFY(s.setKeybinds({{"copy", QStringList {"Ctrl++"}}}));
+		QCOMPARE(s.keybinds().value("copy").toStringList(), QStringList {"Ctrl++"});
+
+		const auto before = read(p);
+		QVERIFY(!s.setKeybinds({{"bogus", QStringList {"F5"}}}));
+		QVERIFY(!s.setKeybinds({{"copy", QStringList {"Strg+X+"}}}));
+		QCOMPARE(read(p), before);
+
+		write(p, "{\"keybinds\": 3}");
+		QVERIFY(s.setKeybinds({{"copy", QStringList {"F5"}}}));
+		QCOMPARE(QJsonDocument::fromJson(read(p)).object().value("keybinds").toObject().value("copy").toString(), QString("F5"));
+	}
+
+	void keyTexts_data() {
+		QTest::addColumn<int>("key");
+		QTest::addColumn<int>("modifiers");
+		QTest::addColumn<QString>("text");
+		QTest::addColumn<bool>("typing");
+		const int ctrl = Qt::ControlModifier, shift = Qt::ShiftModifier, alt = Qt::AltModifier;
+		QTest::newRow("letter") << int(Qt::Key_T) << (ctrl | shift) << "Ctrl+Shift+T" << false;
+		QTest::newRow("plus") << int(Qt::Key_Plus) << ctrl << "Ctrl++" << false;
+		QTest::newRow("comma") << int(Qt::Key_Comma) << ctrl << "Ctrl+," << false;
+		QTest::newRow("umlaut") << int(Qt::Key_Odiaeresis) << ctrl << QString::fromUtf8("Ctrl+Ö") << false;
+		QTest::newRow("back tab") << int(Qt::Key_Backtab) << (ctrl | shift) << "Ctrl+Shift+Tab" << false;
+		QTest::newRow("keypad") << int(Qt::Key_5) << (ctrl | int(Qt::KeypadModifier)) << "Ctrl+5" << false;
+		QTest::newRow("page") << int(Qt::Key_PageUp) << alt << "Alt+PgUp" << false;
+		QTest::newRow("function key") << int(Qt::Key_F5) << 0 << "F5" << false;
+		QTest::newRow("shift insert") << int(Qt::Key_Insert) << shift << "Shift+Ins" << false;
+		QTest::newRow("plain letter") << int(Qt::Key_A) << 0 << "A" << true;
+		QTest::newRow("shift letter") << int(Qt::Key_A) << shift << "Shift+A" << true;
+		QTest::newRow("third level") << int(Qt::Key_At) << int(Qt::GroupSwitchModifier) << "@" << true;
+		QTest::newRow("up") << int(Qt::Key_Up) << 0 << "Up" << true;
+		QTest::newRow("return") << int(Qt::Key_Return) << shift << "Shift+Return" << true;
+		QTest::newRow("only ctrl") << int(Qt::Key_Control) << ctrl << "" << false;
+		QTest::newRow("dead key") << int(Qt::Key_Dead_Acute) << ctrl << "" << false;
+		QTest::newRow("unknown") << 0 << ctrl << "" << false;
+	}
+	void keyTexts() {
+		QFETCH(int, key);
+		QFETCH(int, modifiers);
+		QFETCH(QString, text);
+		QFETCH(bool, typing);
+		QCOMPARE(ConsoleSettings::keyText(key, modifiers), text);
+		if (!text.isEmpty()) QCOMPARE(ConsoleSettings::isTypingKey(key, modifiers), typing);
+		if (text.isEmpty()) return;
+		ConsoleSettings::Values v;
+		QVERIFY(ConsoleSettings::parse(QString(R"({"keybinds": {"copy": "%1"}})").arg(text).toUtf8(), v));
+		QCOMPARE(v.keybinds.at("copy"), QStringList {text});
+	}
+
+	void defaultKeysHaveOneSpellingAndOneAction() {
+		QSet<QString> seen;
+		for (const auto& [action, keys]: ConsoleSettings::defaultKeybinds()) {
+			for (const auto& key: keys) {
+				QCOMPARE(QKeySequence::fromString(key).toString(QKeySequence::PortableText), key);
+				QVERIFY2(!seen.contains(key), qPrintable(key));
+				seen << key;
+			}
+		}
+	}
+
 	void resetAllWritesTheDefaults() {
 		QTemporaryDir dir;
 		const auto p = dir.filePath("settings.json");
@@ -400,7 +475,7 @@ private slots:
 	void keybindLongPageKeyNames() {
 		ConsoleSettings::Values v;
 		QVERIFY(ConsoleSettings::parse(R"({"keybinds": {"nextTab": "ctrl+shift+PageDown"}})", v));
-		QCOMPARE(v.keybinds.at("nextTab"), QStringList{"ctrl+shift+PgDown"});
+		QCOMPARE(v.keybinds.at("nextTab"), QStringList{"Ctrl+Shift+PgDown"}); // one spelling
 	}
 
 	void keybindOverrides() {

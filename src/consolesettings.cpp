@@ -104,7 +104,7 @@ struct Reader {
 			bool valid = e.isString() && !seq.isEmpty();
 			for (int i = 0; valid && i < seq.count(); i++) valid = seq[i].key() != Qt::Key_unknown;
 			if (!valid) return this->problem(key, QStringLiteral("invalid key \"%1\"").arg(e.isString() ? e.toString() : QStringLiteral("?")));
-			result << text;
+			result << seq.toString(QKeySequence::PortableText); // one spelling, to compare them
 		}
 		if (!result.isEmpty()) out = result; // empty: the default stays
 	}
@@ -143,6 +143,12 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 QVariantMap ConsoleSettings::keybinds() const {
 	QVariantMap out;
 	for (const auto& [action, keys]: this->mValues.keybinds) out.insert(action, keys);
+	return out;
+}
+
+QVariantMap ConsoleSettings::defaultKeys() const {
+	QVariantMap out;
+	for (const auto& [action, keys]: defaultKeybinds()) out.insert(action, keys);
 	return out;
 }
 
@@ -355,6 +361,90 @@ bool ConsoleSettings::set(const QString& key, const QVariant& value) {
 	return this->save(json);
 }
 
+QJsonValue ConsoleSettings::keysToJson(const QStringList& keys) {
+	if (keys.isEmpty()) return QStringLiteral("none");
+	if (keys.size() == 1) return keys.first();
+	return QJsonArray::fromStringList(keys);
+}
+
+bool ConsoleSettings::setKeybinds(const QVariantMap& keys) {
+	auto json = this->readForChange();
+	if (!json) return false;
+	const auto old = QJsonDocument::fromJson(*json).object().value("keybinds");
+	if (!old.isUndefined() && !old.isObject()) *json = jsonedit::set(*json, {"keybinds"}, QJsonObject());
+
+	for (auto it = keys.begin(); it != keys.end(); ++it) {
+		*json = jsonedit::set(*json, {"keybinds", it.key()}, keysToJson(it.value().toStringList()));
+	}
+	Values result;
+	QStringList problems;
+	if (!parse(*json, result, nullptr, &problems)) return false;
+	for (const auto& problem: problems) {
+		const auto where = problem.section(": ", 1, 1);
+		if (where.startsWith("keybinds.") && keys.contains(where.mid(9))) return false;
+	}
+	return this->save(*json);
+}
+
+QString ConsoleSettings::keyText(int key, int modifiers) {
+	switch (key) {
+	case 0:
+	case Qt::Key_unknown:
+	case Qt::Key_Shift:
+	case Qt::Key_Control:
+	case Qt::Key_Meta:
+	case Qt::Key_Alt:
+	case Qt::Key_AltGr:
+	case Qt::Key_CapsLock:
+	case Qt::Key_NumLock:
+	case Qt::Key_ScrollLock:
+	case Qt::Key_Super_L:
+	case Qt::Key_Super_R:
+	case Qt::Key_Hyper_L:
+	case Qt::Key_Hyper_R:
+	case Qt::Key_Mode_switch:
+	case Qt::Key_Multi_key: return {};
+	case Qt::Key_Backtab: // what Shift+Tab arrives as; shortcuts are written with Tab
+		key = Qt::Key_Tab;
+		modifiers |= Qt::ShiftModifier;
+		break;
+	default: break;
+	}
+	// Dead keys and input method keys cannot be written down in a way that is read back.
+	if (key >= Qt::Key_Multi_key && key <= Qt::Key_Dead_Longsolidusoverlay) return {};
+	// Without the keypad flag a shortcut works with the keypad's key, too.
+	const auto mods = Qt::KeyboardModifiers(modifiers) & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+	const auto text = QKeySequence(QKeyCombination(mods, Qt::Key(key))).toString(QKeySequence::PortableText);
+	const auto back = QKeySequence::fromString(text);
+	return back.count() == 1 && back[0].key() == key ? text : QString();
+}
+
+bool ConsoleSettings::isTypingKey(int key, int modifiers) {
+	const auto mods = Qt::KeyboardModifiers(modifiers);
+	if (mods & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) return false;
+	if (key < Qt::Key_Escape) return true; // everything that is a character
+	switch (key) {
+	case Qt::Key_Escape:
+	case Qt::Key_Tab:
+	case Qt::Key_Backtab:
+	case Qt::Key_Backspace:
+	case Qt::Key_Return:
+	case Qt::Key_Enter: return true;
+	// With Shift programs hardly use them, and Shift+Insert is a common key to paste.
+	case Qt::Key_Insert:
+	case Qt::Key_Delete:
+	case Qt::Key_Home:
+	case Qt::Key_End:
+	case Qt::Key_Left:
+	case Qt::Key_Up:
+	case Qt::Key_Right:
+	case Qt::Key_Down:
+	case Qt::Key_PageUp:
+	case Qt::Key_PageDown: return !(mods & Qt::ShiftModifier);
+	default: return false;
+	}
+}
+
 bool ConsoleSettings::resetAll() {
 	auto json = this->readForChange();
 	if (!json) return false;
@@ -366,8 +456,7 @@ bool ConsoleSettings::resetAll() {
 	if (const auto keybinds = file.value("keybinds"); keybinds.isObject()) {
 		for (const auto& [action, keys]: defaultKeybinds()) {
 			if (!keybinds.toObject().contains(action)) continue;
-			const QJsonValue value = keys.isEmpty() ? QJsonValue("none") : keys.size() == 1 ? QJsonValue(keys.first()) : QJsonValue(QJsonArray::fromStringList(keys));
-			*json = jsonedit::set(*json, {"keybinds", action}, value);
+			*json = jsonedit::set(*json, {"keybinds", action}, keysToJson(keys));
 		}
 	} else if (!keybinds.isUndefined()) {
 		*json = jsonedit::set(*json, {"keybinds"}, QJsonObject());

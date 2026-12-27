@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import qs.DCommon.Common
+import qs.Services
 
 // The names of the actions in settings.json "keybinds", in groups, for the settings window.
 Singleton {
@@ -32,6 +33,67 @@ Singleton {
             "entries": [1, 2, 3, 4, 5, 6, 7, 8, 9].map(number => [`gotoTab${number}`, I18n.tr("Tab %1", "shortcut name, goes to the tab with this number").arg(number)])
         }
     ]
+
+    function nameOf(action) {
+        for (const group of groups) {
+            const entry = group.entries.find(entry => entry[0] === action);
+            if (entry)
+                return entry[1];
+        }
+        return action;
+    }
+
+    function keysOf(action) {
+        return AppSettings.keybinds[action] ?? [];
+    }
+
+    // Shift is part of how a symbol is typed on some layouts: "Ctrl+Shift++" is the same as "Ctrl++".
+    function comparable(sequence) {
+        const last = caps(sequence).pop();
+        if (last.length === 1 && last.toLowerCase() === last.toUpperCase() && !/[0-9]/.test(last))
+            return sequence.replace("Shift+", "");
+        return sequence;
+    }
+
+    // The other actions that have this key, too. Qt then runs neither of them.
+    function othersWith(sequence, action) {
+        const wanted = comparable(sequence);
+        return Object.keys(AppSettings.keybinds).filter(other => other !== action && keysOf(other).some(key => comparable(key) === wanted));
+    }
+
+    // Gives the action this key in place of the one at `index` (at the end for -1) and takes it
+    // away from every other action.
+    function assign(action, index, sequence) {
+        const wanted = comparable(sequence);
+        const changes = {};
+        for (const other of othersWith(sequence, action))
+            changes[other] = keysOf(other).filter(key => comparable(key) !== wanted);
+        const keys = Array.from(keysOf(action));
+        if (index >= 0 && index < keys.length)
+            keys[index] = sequence;
+        else
+            keys.push(sequence);
+        changes[action] = keys.filter((key, i) => keys.findIndex(first => comparable(first) === comparable(key)) === i);
+        return AppSettings.setKeybinds(changes);
+    }
+
+    function remove(action, index) {
+        return AppSettings.setKeybinds({
+            [action]: Array.from(keysOf(action)).filter((key, i) => i !== index)
+        });
+    }
+
+    // What the reset button of a row asks; its keys are the names of the actions.
+    function isDefault(actions) {
+        return actions.every(action => Array.from(keysOf(action)).join("\n") === Array.from(AppSettings.defaultKeys[action] ?? []).join("\n"));
+    }
+
+    function resetToDefault(actions) {
+        const changes = {};
+        for (const action of actions)
+            changes[action] = AppSettings.defaultKeys[action] ?? [];
+        AppSettings.setKeybinds(changes);
+    }
 
     // The keys of a sequence like "Ctrl+Shift++".
     function caps(sequence) {

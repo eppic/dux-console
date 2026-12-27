@@ -47,6 +47,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString newTabPosition READ newTabPosition NOTIFY changed)
 	Q_PROPERTY(QString tabSwitch READ tabSwitch NOTIFY changed)
 	Q_PROPERTY(QVariantMap keybinds READ keybinds NOTIFY changed)
+	Q_PROPERTY(QVariantMap defaultKeys READ defaultKeys CONSTANT)
 	// What is wrong with the file, one line each; empty when nothing is. Re-sent on every reload
 	// that finds problems, also the same ones.
 	// All settings but the keybinds, as key -> value: what applies now, and the defaults.
@@ -142,6 +143,7 @@ public:
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
 	[[nodiscard]] QString newWindowDirectory() const { return this->mValues.newWindowDirectory; }
 	[[nodiscard]] QVariantMap keybinds() const;
+	[[nodiscard]] QVariantMap defaultKeys() const;
 	[[nodiscard]] QVariantMap values() const { return toMap(this->mValues); }
 	[[nodiscard]] QVariantMap defaults() const { return toMap({}); }
 	[[nodiscard]] QString fileError() const { return this->mFileError; }
@@ -150,6 +152,12 @@ public:
 	// Writes one setting to the file, which keeps its order and formatting. False if the value is
 	// not allowed or the file cannot be written.
 	Q_INVOKABLE bool set(const QString& key, const QVariant& value);
+	// Writes the keys of one or more actions at once; an empty list turns an action off.
+	Q_INVOKABLE bool setKeybinds(const QVariantMap& keys);
+	// A pressed key as it is written in the file ("Ctrl+Shift+T"); empty for a modifier alone.
+	Q_INVOKABLE [[nodiscard]] static QString keyText(int key, int modifiers);
+	// Whether a shortcut with this key would get in the way of typing ("A", "Shift+Tab", "Up").
+	Q_INVOKABLE [[nodiscard]] static bool isTypingKey(int key, int modifiers);
 	// Writes the default of every setting that is in the file, the keybinds included.
 	Q_INVOKABLE bool resetAll();
 	// Opens the file with the desktop's program for it; creates it if there is none.
@@ -166,6 +174,7 @@ signals:
 
 private:
 	[[nodiscard]] static QVariantMap toMap(const Values& values);
+	[[nodiscard]] static QJsonValue keysToJson(const QStringList& keys);
 	// The file's text, "{}" for an empty or missing one; nothing (and writeError) if it cannot be used.
 	[[nodiscard]] std::optional<QByteArray> readForChange();
 	bool save(const QByteArray& json);

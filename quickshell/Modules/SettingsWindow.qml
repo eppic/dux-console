@@ -83,7 +83,7 @@ FloatingWindow {
     onClosed: settingsWindow.closeRequested()
 
     Shortcut {
-        enabled: !resetDialog.opened
+        enabled: !resetDialog.opened && !keyDialog.opened
         sequences: AppSettings.keybinds.openSettings ?? []
         onActivated: settingsWindow.closeRequested()
     }
@@ -106,7 +106,20 @@ FloatingWindow {
     }
     Component {
         id: shortcutsPage
-        ShortcutsPage {}
+        ShortcutsPage {
+            id: shortcuts
+
+            onRecordRequested: (action, index) => keyDialog.show(action, index)
+
+            Connections {
+                target: keyDialog
+
+                function onFinished() {
+                    const count = Shortcuts.keysOf(keyDialog.action).length;
+                    shortcuts.focusKey(keyDialog.action, keyDialog.index < 0 ? count - 1 : Math.min(keyDialog.index, count - 1));
+                }
+            }
+        }
     }
     Component {
         id: aboutPage
@@ -238,6 +251,13 @@ FloatingWindow {
             pages: settingsWindow.pages
             currentPage: settingsWindow.page
             query: sidebar.query
+        }
+
+        KeyDialog {
+            id: keyDialog
+
+            anchors.fill: parent
+            z: 2000
         }
 
         DDialog {
