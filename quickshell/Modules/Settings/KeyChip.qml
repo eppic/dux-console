@@ -6,7 +6,8 @@ import qs.DCommon.Widgets
 import qs.Services
 
 // One key combination of a shortcut: a click changes it, the "×" (or Delete) takes it away.
-Row {
+// The outline holds both together, apart from the row's "+".
+Rectangle {
     id: root
 
     required property string sequence
@@ -16,55 +17,68 @@ Row {
     signal editRequested
     signal removeRequested
 
-    StyledButton {
-        id: keyButton
+    implicitWidth: content.implicitWidth + Style.spacingXXS * 2
+    implicitHeight: content.implicitHeight + Style.spacingXXS * 2
+    radius: Style.cornerRadiusM
+    color: "transparent"
+    border.width: 1
+    border.color: Style.withAlpha(Style.outline, 0.5)
 
-        anchors.verticalCenter: parent.verticalCenter
-        implicitWidth: caps.implicitWidth + Style.spacingXS * 2
-        implicitHeight: caps.implicitHeight + Style.spacingXS * 2
-        focusPolicy: Qt.StrongFocus
-        Accessible.name: `${root.actionName}, ${root.sequence}`
-        Keys.onDeletePressed: root.removeRequested()
-        onClicked: root.editRequested()
+    Row {
+        id: content
 
-        HoverHandler {
-            cursorShape: Qt.PointingHandCursor
-        }
+        anchors.centerIn: parent
 
-        background: Rectangle {
-            radius: Style.cornerRadiusS
-            color: Style.withAlpha(Style.surfaceText, keyButton.down ? Style.stateLayerPressed : keyButton.hovered ? Style.stateLayerHover : 0)
-            border.width: keyButton.visualFocus ? Style.focusRingWidth : 0
-            border.color: Style.focusRingColor
-        }
+        StyledButton {
+            id: keyButton
 
-        contentItem: Item {
-            Row {
-                id: caps
+            anchors.verticalCenter: parent.verticalCenter
+            implicitWidth: caps.implicitWidth + Style.spacingXS * 2
+            implicitHeight: caps.implicitHeight + Style.spacingXS * 2
+            focusPolicy: Qt.StrongFocus
+            Accessible.name: `${root.actionName}, ${root.sequence}`
+            Keys.onDeletePressed: root.removeRequested()
+            onClicked: root.editRequested()
 
-                anchors.centerIn: parent
-                spacing: Style.spacingXXS
+            HoverHandler {
+                cursorShape: Qt.PointingHandCursor
+            }
 
-                Repeater {
-                    model: Shortcuts.caps(root.sequence)
+            background: Rectangle {
+                radius: Style.cornerRadiusS
+                color: Style.withAlpha(Style.surfaceText, keyButton.down ? Style.stateLayerPressed : keyButton.hovered ? Style.stateLayerHover : 0)
+                border.width: keyButton.visualFocus ? Style.focusRingWidth : 0
+                border.color: Style.focusRingColor
+            }
 
-                    DKeycap {
-                        required property string modelData
+            contentItem: Item {
+                Row {
+                    id: caps
 
-                        text: modelData
+                    anchors.centerIn: parent
+                    spacing: Style.spacingXXS
+
+                    Repeater {
+                        model: Shortcuts.caps(root.sequence)
+
+                        DKeycap {
+                            required property string modelData
+
+                            text: modelData
+                        }
                     }
                 }
             }
         }
-    }
 
-    DActionButton {
-        anchors.verticalCenter: parent.verticalCenter
-        iconName: "close"
-        iconSize: Style.iconSizeSmall - 2
-        buttonSize: Style.buttonHeightXXS
-        tooltipText: I18n.tr("Remove", "tooltip of the button that takes a key away from a shortcut")
-        Accessible.name: `${tooltipText}, ${root.actionName}, ${root.sequence}`
-        onClicked: root.removeRequested()
+        DActionButton {
+            anchors.verticalCenter: parent.verticalCenter
+            iconName: "close"
+            iconSize: Style.iconSizeSmall - 2
+            buttonSize: Style.buttonHeightXXS
+            tooltipText: I18n.tr("Remove", "tooltip of the button that takes a key away from a shortcut")
+            Accessible.name: `${tooltipText}, ${root.actionName}, ${root.sequence}`
+            onClicked: root.removeRequested()
+        }
     }
 }
