@@ -2,6 +2,7 @@ import QtQuick
 import qs.DCommon.Common
 import qs.DCommon.Settings
 import qs.Services
+import Starch.Console
 import "../../DCommon/Common/StockTheme.js" as StockTheme
 
 SettingsPage {
@@ -39,6 +40,27 @@ SettingsPage {
             settingKey: "alwaysBlack"
             description: I18n.tr("Pure black background in the dark theme", "setting description")
             keywords: "amoled oled"
+        }
+    }
+
+    SettingsCard {
+        title: I18n.tr("Transparency", "settings section")
+
+        SliderRow {
+            text: I18n.tr("Opacity", "window opacity setting name")
+            settingKey: "opacity"
+            description: I18n.tr("Of the background, text stays solid", "setting description")
+            keywords: I18n.tr("transparent translucent see-through", "settings search keywords, space separated, add synonyms in your language")
+            minimum: 0
+            maximum: 100
+            unit: "%"
+        }
+
+        SwitchRow {
+            visible: Compositor.canBlur
+            text: I18n.tr("Background Blur", "setting name")
+            settingKey: "backgroundBlur"
+            description: I18n.tr("Requires opacity below 100%", "setting description")
         }
     }
 

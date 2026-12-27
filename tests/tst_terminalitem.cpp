@@ -948,6 +948,26 @@ private slots:
 		QCOMPARE(img.pixelColor(rgb).name(), QColor::fromRgb(10, 20, 30).name());
 	}
 
+	void leavesTheBackgroundOut() {
+		auto t = make("printf 'a \\033[41m  \\033[0m'; sleep 3");
+		t->setBackground(QColor(1, 2, 3));
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("a"), 3000);
+		const auto paint = [&t] {
+			QImage img(t->size().toSize(), QImage::Format_ARGB32_Premultiplied);
+			img.fill(Qt::transparent);
+			QPainter painter(&img);
+			t->paint(&painter);
+			return img;
+		};
+		const auto empty = cellCenter(t.get(), 5, 2).toPoint();
+		const auto red = cellCenter(t.get(), 2, 0).toPoint();
+		QCOMPARE(paint().pixelColor(empty), QColor(1, 2, 3));
+		QVERIFY(t->setProperty("paintsBackground", false));
+		const auto img = paint();
+		QCOMPARE(img.pixelColor(empty).alpha(), 0);
+		QCOMPARE(img.pixelColor(red).alpha(), 255); // a color the program has set
+	}
+
 	// ---- synchronized output ----
 
 	// The background painted in the middle of a cell.

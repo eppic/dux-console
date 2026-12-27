@@ -79,7 +79,8 @@ FloatingWindow {
     implicitWidth: WindowFit.width(settingsWindow, 1000)
     implicitHeight: WindowFit.height(settingsWindow, 740)
     minimumSize: Qt.size(720, 400)
-    color: Style.hostSurface
+    color: Style.withAlpha(Style.hostSurface, DmsColors.windowOpacity)
+    surfaceFormat.opaque: false
     onClosed: settingsWindow.closeRequested()
 
     Shortcut {
@@ -298,6 +299,12 @@ FloatingWindow {
                 }
             ]
         }
+    }
+
+    WindowBlur {
+        targetWindow: settingsWindow
+        blurWidth: settingsWindow.width
+        blurHeight: settingsWindow.height
     }
 
     // After the content, so the resize edges win over the header.

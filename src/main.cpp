@@ -13,6 +13,7 @@
 
 #include "bell.hpp"
 #include "closeguard.hpp"
+#include "compositor.hpp"
 #include "consolesettings.hpp"
 #include "launchoptions.hpp"
 #include "remotecontrol.hpp"
@@ -77,6 +78,9 @@ int main(int argc, char** argv) {
 	});
 	qmlRegisterSingletonType<Bell>("Starch.Console", 1, 0, "Bell", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new Bell();
+	});
+	qmlRegisterSingletonType<Compositor>("Starch.Console", 1, 0, "Compositor", [](QQmlEngine*, QJSEngine*) -> QObject* {
+		return new Compositor();
 	});
 	qmlRegisterSingletonType<SystemTheme>("Starch.Console", 1, 0, "SystemTheme", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new SystemTheme();

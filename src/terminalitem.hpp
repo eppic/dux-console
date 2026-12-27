@@ -34,6 +34,8 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(int paddingY READ paddingY WRITE setPaddingY NOTIFY paddingChanged)
 	Q_PROPERTY(QColor foreground READ foreground WRITE setForeground NOTIFY colorsChanged)
 	Q_PROPERTY(QColor background READ background WRITE setBackground NOTIFY colorsChanged)
+	// Off: whatever is behind the item shows wherever a program sets no background color.
+	Q_PROPERTY(bool paintsBackground MEMBER mPaintsBackground NOTIFY paintsBackgroundChanged)
 	Q_PROPERTY(QColor cursorColor READ cursorColor WRITE setCursorColor NOTIFY colorsChanged)
 	Q_PROPERTY(QColor selectionColor READ selectionColor WRITE setSelectionColor NOTIFY colorsChanged)
 	Q_PROPERTY(QColor selectionTextColor READ selectionTextColor WRITE setSelectionTextColor NOTIFY colorsChanged)
@@ -229,6 +231,7 @@ public:
 	Q_INVOKABLE bool openDirectory() const;
 
 signals:
+	void paintsBackgroundChanged();
 	void fontChanged();
 	void cursorStyleChanged();
 	void cursorBlinkChanged();
@@ -478,6 +481,7 @@ private:
 	int mPaddingY = 2;
 	QColor mForeground {0xeb, 0xee, 0xf0};
 	QColor mBackground {0x0a, 0x0f, 0x10};
+	bool mPaintsBackground = true;
 	QColor mCursorColor {0x7a, 0xd6, 0xee};
 	QColor mSelectionColor {0x4e, 0xad, 0xc3};
 	QColor mSelectionText {0xeb, 0xee, 0xf0};

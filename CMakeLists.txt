@@ -20,6 +20,9 @@ pkg_check_modules(GHOSTTY_VT REQUIRED IMPORTED_TARGET libghostty-vt>=1.1.0)
 # The desktop's bell sound.
 pkg_check_modules(CANBERRA REQUIRED IMPORTED_TARGET libcanberra)
 
+# To ask the compositor whether it can blur.
+pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
+
 add_library(starch-console-core STATIC
     src/bell.cpp
     src/bell.hpp
@@ -29,6 +32,8 @@ add_library(starch-console-core STATIC
     src/closeguard.hpp
     src/commandline.cpp
     src/commandline.hpp
+    src/compositor.cpp
+    src/compositor.hpp
     src/consolesettings.cpp
     src/consolesettings.hpp
     src/jsonedit.cpp
@@ -48,7 +53,7 @@ add_library(starch-console-core STATIC
 )
 target_include_directories(starch-console-core PUBLIC src)
 target_compile_definitions(starch-console-core PRIVATE STARCH_CONSOLE_VERSION="${PROJECT_VERSION}")
-target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::DBus Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT PkgConfig::CANBERRA)
+target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::DBus Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT PkgConfig::CANBERRA PkgConfig::WAYLAND)
 
 add_executable(starch-console src/main.cpp)
 target_compile_definitions(starch-console PRIVATE

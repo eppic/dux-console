@@ -1354,7 +1354,7 @@ void TerminalItem::paint(QPainter* p) {
 	const QColor defaultFg = fromRgb(colors.foreground);
 
 	p->setRenderHint(QPainter::TextAntialiasing, true);
-	p->fillRect(QRectF(0, 0, this->width(), this->height()), defaultBg);
+	if (this->mPaintsBackground) p->fillRect(QRectF(0, 0, this->width(), this->height()), defaultBg);
 
 	QFont bold = this->mFont;
 	bold.setBold(true);

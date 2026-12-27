@@ -14,6 +14,8 @@ Singleton {
     readonly property string colorSource: config.colorSource
     readonly property string preset: config.preset
     readonly property bool alwaysBlack: config.alwaysBlack
+    readonly property int opacity: config.opacity
+    readonly property bool backgroundBlur: config.backgroundBlur
     readonly property string motionDuration: config.motionDuration
     readonly property bool reduceMotion: config.reduceMotion
     readonly property string fontFamily: config.fontFamily !== "" ? config.fontFamily : DmsColors.monoFontFamily

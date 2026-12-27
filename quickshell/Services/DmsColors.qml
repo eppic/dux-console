@@ -130,6 +130,10 @@ Singleton {
 
     // ---- terminal colors ------------------------------------------------
     readonly property color terminalBackground: black ? "#000000" : role("background", dark ? "#0a0f10" : "#f3f7f8")
+    // The windows can be see-through; panels, menus and dialogs in them stay solid.
+    readonly property real windowOpacity: AppSettings.opacity / 100
+    readonly property color windowBackground: Style.withAlpha(terminalBackground, windowOpacity)
+    readonly property bool blurLayersActive: AppSettings.backgroundBlur && windowOpacity < 1 // asked by WindowBlur
     readonly property color terminalForeground: role("on_background", dark ? "#ebeef0" : "#202323")
     readonly property color terminalCursor: role("primary", "#7ad6ee")
     readonly property color terminalSelection: fromDms ? role("primary_container", "#4eadc3") : Contrast.mix(terminalBackground, primary, 0.35)

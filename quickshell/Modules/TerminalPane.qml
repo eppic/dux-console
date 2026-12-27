@@ -37,6 +37,7 @@ TerminalView {
     workingDirectory: cwd !== "" ? cwd : AppSettings.workingDirectory
 
     background: DmsColors.terminalBackground
+    paintsBackground: false // the window does, see MainWindow
     foreground: DmsColors.terminalForeground
     cursorColor: DmsColors.terminalCursor
     selectionColor: DmsColors.terminalSelection

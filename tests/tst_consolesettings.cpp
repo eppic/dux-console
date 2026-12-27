@@ -293,6 +293,10 @@ private slots:
 		QCOMPARE(v.preset, QString("coral"));
 		QVERIFY(v.alwaysBlack && v.reduceMotion);
 		QCOMPARE(v.motionDuration, QString("off"));
+		QCOMPARE(v.opacity, 100);
+		QVERIFY(ConsoleSettings::parse(R"({"opacity": 0, "backgroundBlur": true})", v));
+		QCOMPARE(v.opacity, 0);
+		QVERIFY(v.backgroundBlur);
 		QVERIFY(ConsoleSettings::parse(R"({"theme": "black", "preset": "teal"})", v, nullptr, &problems));
 		QCOMPARE(problems.size(), 2);
 		QCOMPARE(v.preset, QString("purple"));

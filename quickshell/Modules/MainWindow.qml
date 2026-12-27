@@ -472,7 +472,8 @@ FloatingWindow {
     implicitWidth: 804
     implicitHeight: 520
     minimumSize: Qt.size(320, 200)
-    color: DmsColors.terminalBackground
+    color: "transparent" // the background is drawn below, once for every part
+    surfaceFormat.opaque: false
 
     onClosed: quit()
 
@@ -516,6 +517,21 @@ FloatingWindow {
     // ---- window chrome ----------------------------------------------------
 
     // Tabs share the title row with the window buttons, like Dux Editor and Dux Files.
+    // Title row and terminal; the bar with the tabs has its own.
+    Rectangle {
+        anchors.top: tabBand.visible ? tabBand.bottom : parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        color: DmsColors.windowBackground
+    }
+
+    WindowBlur {
+        targetWindow: window
+        blurWidth: window.width
+        blurHeight: window.height
+    }
+
     Item {
         id: tabBand
 
@@ -528,9 +544,11 @@ FloatingWindow {
         height: Math.max(tabRow.height, Style.windowChromeHeight)
         visible: window.showTabs
 
-        Rectangle {
+        TabBand {
             anchors.fill: parent
-            color: DmsColors.tabBand
+            strip: tabRow
+            currentIndex: window.currentIndex
+            count: tabs.count
         }
 
         DWindowDragArea {

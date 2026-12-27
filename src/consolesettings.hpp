@@ -20,6 +20,8 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString colorSource READ colorSource NOTIFY changed)
 	Q_PROPERTY(QString preset READ preset NOTIFY changed)
 	Q_PROPERTY(bool alwaysBlack READ alwaysBlack NOTIFY changed)
+	Q_PROPERTY(int opacity READ opacity NOTIFY changed)
+	Q_PROPERTY(bool backgroundBlur READ backgroundBlur NOTIFY changed)
 	Q_PROPERTY(QString motionDuration READ motionDuration NOTIFY changed)
 	Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY changed)
 	Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY changed)
@@ -72,6 +74,8 @@ public:
 		QString colorSource = QStringLiteral("auto"); // auto | preset: auto takes the colors DMS generates
 		QString preset = QStringLiteral("purple"); // the palette for colorSource "preset" (StockTheme.js of the Dux library)
 		bool alwaysBlack = false; // pure black behind the terminal in the dark theme
+		int opacity = 100; // of the window background in percent; text and colored cells stay solid
+		bool backgroundBlur = false; // blurs what shows through, if the compositor can
 		QString motionDuration = QStringLiteral("medium"); // off | shorter | short | medium | long | longer
 		bool reduceMotion = false; // no moving and growing, only fading
 		QString fontFamily;
@@ -128,6 +132,8 @@ public:
 	[[nodiscard]] QString colorSource() const { return this->mValues.colorSource; }
 	[[nodiscard]] QString preset() const { return this->mValues.preset; }
 	[[nodiscard]] bool alwaysBlack() const { return this->mValues.alwaysBlack; }
+	[[nodiscard]] int opacity() const { return this->mValues.opacity; }
+	[[nodiscard]] bool backgroundBlur() const { return this->mValues.backgroundBlur; }
 	[[nodiscard]] QString motionDuration() const { return this->mValues.motionDuration; }
 	[[nodiscard]] bool reduceMotion() const { return this->mValues.reduceMotion; }
 	[[nodiscard]] QString fontFamily() const { return this->mValues.fontFamily; }
