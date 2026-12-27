@@ -2,8 +2,46 @@ import QtQuick
 import qs.DCommon.Common
 import qs.DCommon.Settings
 import qs.Services
+import "../../DCommon/Common/StockTheme.js" as StockTheme
 
 SettingsPage {
+    SettingsCard {
+        title: I18n.tr("Theme", "settings section")
+
+        ChoiceRow {
+            text: I18n.tr("Theme", "setting name, light or dark")
+            settingKey: "theme"
+            keywords: I18n.tr("dark light mode", "settings search keywords, space separated, add synonyms in your language")
+            model: [I18n.tr("Auto", "theme choice"), I18n.tr("Light", "theme choice"), I18n.tr("Dark", "theme choice")]
+            values: ["auto", "light", "dark"]
+        }
+
+        ChoiceRow {
+            text: I18n.tr("Color Source", "setting name")
+            settingKey: "colorSource"
+            keywords: I18n.tr("palette preset dms", "settings search keywords, space separated, add synonyms in your language")
+            description: value !== "auto" ? "" : DmsColors.fromDms ? I18n.tr("Using %1 colors", "color source status, %1 is Dux Shell").arg("Dux Shell") : I18n.tr("%1 not detected, using the preset", "color source status, %1 is Dux Shell").arg("Dux Shell")
+            model: [I18n.tr("Auto", "color source choice"), I18n.tr("Preset", "color source choice")]
+            values: ["auto", "preset"]
+        }
+
+        ListRow {
+            visible: !DmsColors.fromDms
+            text: I18n.tr("Preset", "setting name, a color palette")
+            settingKey: "preset"
+            options: StockTheme.presetNames().map(name => StockTheme.presetLabel(name))
+            optionValues: StockTheme.presetNames()
+        }
+
+        SwitchRow {
+            visible: DmsColors.dark
+            text: I18n.tr("Always Black", "setting name")
+            settingKey: "alwaysBlack"
+            description: I18n.tr("Pure black background in the dark theme", "setting description")
+            keywords: "amoled oled"
+        }
+    }
+
     SettingsCard {
         title: I18n.tr("Text", "settings section")
 
@@ -78,6 +116,38 @@ SettingsPage {
             description: I18n.tr("Automatic shows it while scrolling", "setting description")
             model: [I18n.tr("Automatic", "scrollbar choice"), I18n.tr("Always", "scrollbar choice"), I18n.tr("Never", "scrollbar choice")]
             values: ["auto", "always", "never"]
+        }
+    }
+
+    SettingsCard {
+        title: I18n.tr("Motion", "settings section")
+
+        ListRow {
+            text: I18n.tr("Duration", "animation duration setting name")
+            settingKey: "motionDuration"
+            keywords: I18n.tr("animation speed", "settings search keywords, space separated, add synonyms in your language")
+            options: [I18n.tr("Off", "animation duration option"), I18n.tr("Shorter", "animation duration option"), I18n.tr("Short", "animation duration option"), I18n.tr("Medium", "animation duration option"), I18n.tr("Long", "animation duration option"), I18n.tr("Longer", "animation duration option")]
+            optionValues: ["off", "shorter", "short", "medium", "long", "longer"]
+        }
+
+        ChoiceRow {
+            visible: !Style.reduceMotion
+            text: I18n.tr("Spring", "spring bounce setting name")
+            settingKey: "motionSpring"
+            model: [I18n.tr("Smooth", "spring bounce"), I18n.tr("Balanced", "spring bounce"), I18n.tr("Playful", "spring bounce")]
+            values: ["smooth", "balanced", "playful"]
+        }
+
+        SwitchRow {
+            visible: !Style.reduceMotion
+            text: I18n.tr("Ripple Effects", "setting name")
+            settingKey: "rippleEffects"
+        }
+
+        SwitchRow {
+            text: I18n.tr("Reduce Motion", "setting name")
+            settingKey: "reduceMotion"
+            keywords: I18n.tr("accessibility animation", "settings search keywords, space separated, add synonyms in your language")
         }
     }
 }

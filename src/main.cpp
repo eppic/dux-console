@@ -16,6 +16,7 @@
 #include "consolesettings.hpp"
 #include "launchoptions.hpp"
 #include "remotecontrol.hpp"
+#include "systemtheme.hpp"
 #include "terminalitem.hpp"
 
 namespace {
@@ -76,6 +77,9 @@ int main(int argc, char** argv) {
 	});
 	qmlRegisterSingletonType<Bell>("Starch.Console", 1, 0, "Bell", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new Bell();
+	});
+	qmlRegisterSingletonType<SystemTheme>("Starch.Console", 1, 0, "SystemTheme", [](QQmlEngine*, QJSEngine*) -> QObject* {
+		return new SystemTheme();
 	});
 
 	// QML UI directory: $STARCH_CONSOLE_SHELL, then the installed copy next to the binary

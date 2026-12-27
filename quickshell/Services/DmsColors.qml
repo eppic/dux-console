@@ -4,26 +4,108 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.DCommon.Common
+import Starch.Console
 import "../DCommon/Common/Contrast.js" as Contrast
+import "../DCommon/Common/StockTheme.js" as StockTheme
 import "../DCommon/Common/Tonal.js" as Tonal
 
-// Live view of the colors and fonts DankMaterialShell generates.
+// Live view of the colors and fonts DankMaterialShell generates, or a preset palette of the Dux library.
 // Doubles as the `theme` handed to the shared Dux widgets (see shell.qml);
 // anything not set here falls back to the widget library's stock values.
 Singleton {
     id: root
 
-    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/DankMaterialShell"
+    readonly property string cacheDir: Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")
 
     // ---- raw data -------------------------------------------------------
     property var data: ({})
     property var typography: ({})
 
-    readonly property bool dark: (data.mode ?? "dark") !== "light"
+    readonly property bool fromDms: AppSettings.colorSource === "auto" && data.colors !== undefined
+    // Without DMS the system's setting decides.
+    readonly property bool dark: {
+        switch (AppSettings.theme) {
+        case "light":
+            return false;
+        case "dark":
+            return true;
+        default:
+            return data.mode !== undefined ? data.mode !== "light" : !SystemTheme.light;
+        }
+    }
+    readonly property bool black: dark && AppSettings.alwaysBlack
     readonly property string modeKey: dark ? "dark" : "light"
-    readonly property var roles: (data.colors ?? {})[modeKey] ?? ({})
+    readonly property var preset: StockTheme.getPreset(AppSettings.preset, !dark)
+    // Material roles by the names DMS uses.
+    readonly property var roles: (fromDms ? data.colors[modeKey] : undefined) ?? presetRoles(preset)
 
-    // Style calls the theme's springPreset() once a theme is set; same values as the Dux default.
+    // A preset has only the main roles; the others are mixed the way the other Dux apps do it.
+    function presetRoles(p) {
+        const on = color => Contrast.readableOn(color, [Qt.color(p.surfaceText), Qt.color(p.surface), Qt.color("#ffffff"), Qt.color("#000000")]);
+        const container = color => Contrast.mix(Qt.color(p.surfaceContainerHigh), Qt.color(color), 0.35);
+        return {
+            "background": p.background,
+            "on_background": p.backgroundText,
+            "surface": p.surface,
+            "on_surface": p.surfaceText,
+            "surface_variant": p.surfaceVariant,
+            "on_surface_variant": p.surfaceVariantText,
+            "surface_dim": dark ? p.background : p.surfaceContainer,
+            "surface_bright": dark ? p.surfaceContainerHighest : p.surface,
+            "surface_container_lowest": p.surface,
+            "surface_container_low": Contrast.mix(Qt.color(p.surface), Qt.color(p.surfaceContainer), 0.5),
+            "surface_container": p.surfaceContainer,
+            "surface_container_high": p.surfaceContainerHigh,
+            "surface_container_highest": p.surfaceContainerHighest,
+            "surface_tint": p.surfaceTint,
+            "primary": p.primary,
+            "on_primary": p.primaryText,
+            "primary_container": p.primaryContainer,
+            "on_primary_container": on(Qt.color(p.primaryContainer)),
+            "secondary": p.secondary,
+            "secondary_container": container(p.secondary),
+            "on_secondary_container": on(container(p.secondary)),
+            "tertiary": p.secondary,
+            "tertiary_container": container(p.secondary),
+            "on_tertiary_container": on(container(p.secondary)),
+            "error": p.error,
+            "error_container": container(p.error),
+            "on_error_container": on(container(p.error)),
+            "outline": p.outline,
+            "outline_variant": p.surfaceVariant,
+            "inverse_surface": p.surfaceText,
+            "inverse_on_surface": p.surface
+        };
+    }
+
+    // ---- motion ---------------------------------------------------------
+    // The same steps as in the other Dux apps. The springs are stretched along with the durations.
+    readonly property bool motionOff: AppSettings.motionDuration === "off"
+    readonly property bool reduceMotion: motionOff || AppSettings.reduceMotion
+    readonly property real motionScale: ({
+            "off": 0,
+            "shorter": 0.5,
+            "short": 0.75,
+            "long": 1.5,
+            "longer": 2
+        })[AppSettings.motionDuration] ?? 1
+    readonly property int shorterDuration: motionMs(100)
+    readonly property int shortDuration: motionMs(150)
+    readonly property int mediumDuration: motionMs(300)
+    readonly property var expressiveDurations: ({
+            "expressiveFastSpatial": motionMs(350),
+            "expressiveDefaultSpatial": motionMs(500),
+            "expressiveSlowSpatial": motionMs(650),
+            "expressiveFastEffects": motionMs(150),
+            "expressiveEffects": motionMs(200),
+            "expressiveSlowEffects": motionMs(300)
+        })
+
+    function motionMs(ms) {
+        return Math.round(ms * motionScale);
+    }
+
+    // Style calls the theme's springPreset() once a theme is set.
     function springPreset(name) {
         const specs = {
             "fastSpatial": [800, 33.9],
@@ -34,9 +116,14 @@ Singleton {
             "slowEffects": [800, 56.6]
         };
         const spec = specs[name] ?? specs.defaultSpatial;
+        const scale = motionOff ? 1 : motionScale;
+        const bounce = name.endsWith("Spatial") ? ({
+                "smooth": 1.22,
+                "playful": 0.82
+            })[AppSettings.motionSpring] ?? 1 : 1;
         return {
-            "stiffness": spec[0],
-            "damping": spec[1],
+            "stiffness": spec[0] / (scale * scale),
+            "damping": spec[1] / scale * bounce,
             "mass": 1
         };
     }
@@ -46,24 +133,24 @@ Singleton {
     }
 
     // ---- terminal colors ------------------------------------------------
-    readonly property color terminalBackground: role("background", dark ? "#0a0f10" : "#f3f7f8")
+    readonly property color terminalBackground: black ? "#000000" : role("background", dark ? "#0a0f10" : "#f3f7f8")
     readonly property color terminalForeground: role("on_background", dark ? "#ebeef0" : "#202323")
     readonly property color terminalCursor: role("primary", "#7ad6ee")
-    readonly property color terminalSelection: role("primary_container", "#4eadc3")
-    readonly property color terminalSelectionText: role("on_primary_container", terminalForeground)
+    readonly property color terminalSelection: fromDms ? role("primary_container", "#4eadc3") : Contrast.mix(terminalBackground, primary, 0.35)
+    readonly property color terminalSelectionText: fromDms ? role("on_primary_container", terminalForeground) : Contrast.readableOn(terminalSelection, [terminalForeground, contrastLight, contrastDark])
     // Search matches in tertiary, apart from the selection: the current one in full, the others
     // as a tint over the background, so the current one is easy to spot.
-    readonly property color terminalCurrentMatch: role("tertiary_container", "#633b48")
-    readonly property color terminalCurrentMatchText: role("on_tertiary_container", "#ffd8e4")
+    readonly property color terminalCurrentMatch: fromDms ? role("tertiary_container", "#633b48") : preset.warning
+    readonly property color terminalCurrentMatchText: fromDms ? role("on_tertiary_container", "#ffd8e4") : contrastDark
     readonly property color terminalMatch: Qt.tint(terminalBackground, Qt.alpha(terminalCurrentMatch, 0.35))
     readonly property color terminalMatchText: terminalForeground
-    // 16 ANSI colors from dank16
+    // 16 ANSI colors from dank16; the presets share one set, so red stays red.
     readonly property var ansi: {
-        const d16 = data.dank16 ?? ({});
+        const d16 = (fromDms ? data.dank16 : undefined) ?? ({});
         const out = [];
         for (let i = 0; i < 16; i++) {
             const c = d16["color" + i];
-            out.push(c ? (c[modeKey] ?? c["default"]) : root._fallback[i]);
+            out.push(c ? (c[modeKey] ?? c["default"]) : root.presetAnsi[modeKey][i]);
         }
         return out;
     }
@@ -103,8 +190,10 @@ Singleton {
             value: root.role("on_error_container", root.dark ? "#f9dedc" : "#8c1d18")
         }
     ]
-    readonly property color surface: role("surface", "#141218")
-    readonly property color background: role("background", "#141218")
+    readonly property color contrastLight: "#ffffff"
+    readonly property color contrastDark: "#000000"
+    readonly property color surface: black ? "#000000" : role("surface", "#141218")
+    readonly property color background: black ? "#000000" : role("background", "#141218")
     readonly property color surfaceText: role("on_surface", "#e6e0e9")
     readonly property color surfaceVariant: role("surface_variant", "#49454f")
     readonly property color surfaceVariantText: role("on_surface_variant", "#cac4d0")
@@ -149,20 +238,43 @@ Singleton {
         }
     }
 
-    FileView {
-        path: root.cacheDir + "/dms-colors.json"
+    // Older versions of DMS have the folder under its long name.
+    component DmsFile: FileView {
+        id: file
+
+        required property string name
+        property bool oldFolder: false
+        property bool found: false
+
+        signal read(string content)
+
+        path: `${root.cacheDir}/${oldFolder ? "DankMaterialShell" : "dms"}/${name}`
         watchChanges: true
+        printErrors: false
         onFileChanged: reload()
-        onLoaded: root.data = root.parse(text(), root.data)
+        onLoaded: {
+            found = true;
+            read(text());
+        }
+        onLoadFailed: {
+            if (!found)
+                oldFolder = true;
+        }
     }
 
-    FileView {
-        path: root.cacheDir + "/dms-typography.json"
-        watchChanges: true
-        onFileChanged: reload()
-        onLoaded: root.typography = root.parse(text(), root.typography)
+    DmsFile {
+        name: "dms-colors.json"
+        onRead: content => root.data = root.parse(content, root.data)
     }
 
-    // Plain xterm-ish palette, only used when dank16 is missing.
-    readonly property var _fallback: ["#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5", "#666666", "#f14c4c", "#23d18b", "#f5f543", "#3b8eea", "#d670d6", "#29b8db", "#ffffff"]
+    DmsFile {
+        name: "dms-typography.json"
+        onRead: content => root.typography = root.parse(content, root.typography)
+    }
+
+    // Readable on the background of every preset, black included.
+    readonly property var presetAnsi: ({
+            "dark": ["#3c4048", "#ff6b70", "#7fd07f", "#e6c35c", "#6cb0ff", "#d493f0", "#5fd0d4", "#d5d8de", "#8a9099", "#ff9194", "#a2e5a0", "#f7da85", "#98c9ff", "#e5b6fa", "#8fe5e8", "#ffffff"],
+            "light": ["#24272d", "#c01c28", "#1f7a33", "#8a5a00", "#1a5fb4", "#8a3aa8", "#00707c", "#5f656e", "#6d737c", "#d0242f", "#237f39", "#8f5e00", "#246bc4", "#9a45b8", "#007783", "#14161a"]
+        })
 }

@@ -25,7 +25,7 @@ FloatingWindow {
             "icon": "palette",
             "accent": "purple",
             "title": I18n.tr("Appearance", "settings category"),
-            "hint": I18n.tr("Font, cursor and padding", "settings category description")
+            "hint": I18n.tr("Theme, font and motion", "settings category description")
         },
         {
             "id": "terminal",

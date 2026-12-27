@@ -204,6 +204,14 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.flag("zoomHint", v.zoomHint);
 	r.choice("bell", {"visual", "sound", "both", "off"}, v.bell);
 	r.flag("copyHint", v.copyHint);
+	r.choice("theme", {"auto", "light", "dark"}, v.theme);
+	r.choice("colorSource", {"auto", "preset"}, v.colorSource);
+	r.choice("preset", {"purple", "blue", "green", "orange", "red", "cyan", "pink", "amber", "coral", "monochrome"}, v.preset);
+	r.flag("alwaysBlack", v.alwaysBlack);
+	r.choice("motionDuration", {"off", "shorter", "short", "medium", "long", "longer"}, v.motionDuration);
+	r.choice("motionSpring", {"smooth", "balanced", "playful"}, v.motionSpring);
+	r.flag("rippleEffects", v.rippleEffects);
+	r.flag("reduceMotion", v.reduceMotion);
 	r.flag("linkUnderlineAll", v.linkUnderlineAll);
 	r.choice("newTabPosition", {"next", "end"}, v.newTabPosition);
 	r.choice("tabSwitch", {"order", "recent"}, v.tabSwitch);
@@ -277,6 +285,14 @@ void ConsoleSettings::reload() {
 
 QVariantMap ConsoleSettings::toMap(const Values& v) {
 	return {
+	    {"theme", v.theme},
+	    {"colorSource", v.colorSource},
+	    {"preset", v.preset},
+	    {"alwaysBlack", v.alwaysBlack},
+	    {"motionDuration", v.motionDuration},
+	    {"motionSpring", v.motionSpring},
+	    {"rippleEffects", v.rippleEffects},
+	    {"reduceMotion", v.reduceMotion},
 	    {"fontFamily", v.fontFamily},
 	    {"fontSize", v.fontSize},
 	    {"cursorStyle", v.cursorStyle},

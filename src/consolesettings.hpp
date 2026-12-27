@@ -16,6 +16,14 @@
 class ConsoleSettings: public QObject {
 	Q_OBJECT
 	Q_PROPERTY(QString configPath READ configPath CONSTANT)
+	Q_PROPERTY(QString theme READ theme NOTIFY changed)
+	Q_PROPERTY(QString colorSource READ colorSource NOTIFY changed)
+	Q_PROPERTY(QString preset READ preset NOTIFY changed)
+	Q_PROPERTY(bool alwaysBlack READ alwaysBlack NOTIFY changed)
+	Q_PROPERTY(QString motionDuration READ motionDuration NOTIFY changed)
+	Q_PROPERTY(QString motionSpring READ motionSpring NOTIFY changed)
+	Q_PROPERTY(bool rippleEffects READ rippleEffects NOTIFY changed)
+	Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY changed)
 	Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY changed)
 	Q_PROPERTY(qreal fontSize READ fontSize NOTIFY changed)
 	Q_PROPERTY(QString cursorStyle READ cursorStyle NOTIFY changed)
@@ -62,6 +70,14 @@ class ConsoleSettings: public QObject {
 
 public:
 	struct Values {
+		QString theme = QStringLiteral("auto"); // auto | light | dark
+		QString colorSource = QStringLiteral("auto"); // auto | preset: auto takes the colors DMS generates
+		QString preset = QStringLiteral("purple"); // the palette for colorSource "preset" (StockTheme.js of the Dux library)
+		bool alwaysBlack = false; // pure black behind the terminal in the dark theme
+		QString motionDuration = QStringLiteral("medium"); // off | shorter | short | medium | long | longer
+		QString motionSpring = QStringLiteral("balanced"); // smooth | balanced | playful
+		bool rippleEffects = true; // the wave on a pressed button
+		bool reduceMotion = false; // no moving and growing, only fading
 		QString fontFamily;
 		qreal fontSize = 12;
 		QString cursorStyle = QStringLiteral("block");
@@ -112,6 +128,14 @@ public:
 	void load(const QString& path);
 
 	[[nodiscard]] QString configPath() const { return this->mPath; }
+	[[nodiscard]] QString theme() const { return this->mValues.theme; }
+	[[nodiscard]] QString colorSource() const { return this->mValues.colorSource; }
+	[[nodiscard]] QString preset() const { return this->mValues.preset; }
+	[[nodiscard]] bool alwaysBlack() const { return this->mValues.alwaysBlack; }
+	[[nodiscard]] QString motionDuration() const { return this->mValues.motionDuration; }
+	[[nodiscard]] QString motionSpring() const { return this->mValues.motionSpring; }
+	[[nodiscard]] bool rippleEffects() const { return this->mValues.rippleEffects; }
+	[[nodiscard]] bool reduceMotion() const { return this->mValues.reduceMotion; }
 	[[nodiscard]] QString fontFamily() const { return this->mValues.fontFamily; }
 	[[nodiscard]] qreal fontSize() const { return this->mValues.fontSize; }
 	[[nodiscard]] QString cursorStyle() const { return this->mValues.cursorStyle; }
