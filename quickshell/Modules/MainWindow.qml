@@ -948,6 +948,16 @@ FloatingWindow {
         onClosed: window.focusTerminal()
 
         DMenuItem {
+            iconName: "add"
+            text: I18n.tr("New Tab", "window menu item")
+            shortcutText: window.hint("newTab")
+            onClicked: {
+                windowMenu.close();
+                window.newTab();
+            }
+        }
+
+        DMenuItem {
             iconName: "open_in_new"
             text: I18n.tr("New Window", "window menu item")
             shortcutText: window.hint("newWindow")
