@@ -131,12 +131,6 @@ SettingsPage {
         }
 
         SwitchRow {
-            visible: !Style.reduceMotion
-            text: I18n.tr("Ripple Effects", "setting name")
-            settingKey: "rippleEffects"
-        }
-
-        SwitchRow {
             text: I18n.tr("Reduce Motion", "setting name")
             settingKey: "reduceMotion"
             keywords: I18n.tr("accessibility animation", "settings search keywords, space separated, add synonyms in your language")

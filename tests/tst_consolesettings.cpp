@@ -284,14 +284,14 @@ private slots:
 		QCOMPARE(v.theme, QString("auto"));
 		QCOMPARE(v.colorSource, QString("auto"));
 		QCOMPARE(v.preset, QString("purple"));
-		QVERIFY(!v.alwaysBlack && !v.reduceMotion && v.rippleEffects);
+		QVERIFY(!v.alwaysBlack && !v.reduceMotion);
 		QCOMPARE(v.motionDuration, QString("medium"));
 		QVERIFY(ConsoleSettings::parse(R"({"theme": "light", "colorSource": "preset", "preset": "coral", "alwaysBlack": true,
-		    "motionDuration": "off", "rippleEffects": false, "reduceMotion": true})", v, nullptr, &problems));
+		    "motionDuration": "off", "reduceMotion": true})", v, nullptr, &problems));
 		QVERIFY(problems.isEmpty());
 		QCOMPARE(v.theme, QString("light"));
 		QCOMPARE(v.preset, QString("coral"));
-		QVERIFY(v.alwaysBlack && v.reduceMotion && !v.rippleEffects);
+		QVERIFY(v.alwaysBlack && v.reduceMotion);
 		QCOMPARE(v.motionDuration, QString("off"));
 		QVERIFY(ConsoleSettings::parse(R"({"theme": "black", "preset": "teal"})", v, nullptr, &problems));
 		QCOMPARE(problems.size(), 2);
