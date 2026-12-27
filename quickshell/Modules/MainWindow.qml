@@ -737,7 +737,7 @@ FloatingWindow {
 
     // ---- menus ------------------------------------------------------------
 
-    DMenu {
+    ConsoleMenu {
         id: tabMenu
 
         property int tabIndex: -1
@@ -825,7 +825,7 @@ FloatingWindow {
         }
     }
 
-    DMenu {
+    ConsoleMenu {
         id: terminalMenu
 
         // Read when the menu opens; the selection does not notify.
@@ -933,7 +933,7 @@ FloatingWindow {
     }
 
     // The three-dot menu.
-    DMenu {
+    ConsoleMenu {
         id: windowMenu
 
         // Read when the menu opens; neither notifies.
