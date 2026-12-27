@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QWindow>
 
 CloseGuard::CloseGuard(QObject* parent): QObject(parent) {
@@ -15,11 +16,25 @@ void CloseGuard::setArmed(bool armed) {
 	emit this->armedChanged();
 }
 
+void CloseGuard::setWindow(QWindow* window) {
+	if (window == sWindow) return;
+	sWindow = window;
+	emit this->windowChanged();
+}
+
+QWindow* CloseGuard::mainWindow() {
+	if (sWindow) return sWindow;
+	for (auto* window: QGuiApplication::topLevelWindows()) {
+		if (window->isVisible() && !window->transientParent()) return window;
+	}
+	return nullptr;
+}
+
 bool CloseGuard::eventFilter(QObject* watched, QEvent* event) {
 	if (this->mArmed && event->type() == QEvent::Close && watched->isWindowType()) {
 		auto* window = static_cast<QWindow*>(watched);
-		// Popups and other transient windows close as usual.
-		if (!window->transientParent()) {
+		// Popups and other windows close as usual.
+		if (sWindow ? window == sWindow : !window->transientParent()) {
 			event->ignore();
 			emit this->closeRequested();
 			return true;

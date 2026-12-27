@@ -6,6 +6,7 @@
 #include <QStringList>
 #include <QVariantMap>
 #include <map>
+#include <optional>
 #include <QTimer>
 
 // The app's settings, read from ~/.config/starch-console/settings.json and
@@ -49,6 +50,14 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QVariantMap keybinds READ keybinds NOTIFY changed)
 	// What is wrong with the file, one line each; empty when nothing is. Re-sent on every reload
 	// that finds problems, also the same ones.
+	// All settings but the keybinds, as key -> value: what applies now, and the defaults.
+	Q_PROPERTY(QVariantMap values READ values NOTIFY changed)
+	Q_PROPERTY(QVariantMap defaults READ defaults CONSTANT)
+	// Why the file cannot be read at all (a mistake in its JSON), empty if it can. Nothing is
+	// written to it then.
+	Q_PROPERTY(QString fileError READ fileError NOTIFY problemsChanged)
+	// Why the last change could not be saved, empty if it was.
+	Q_PROPERTY(QString writeError READ writeError NOTIFY writeErrorChanged)
 	Q_PROPERTY(QStringList problems READ problems NOTIFY problemsChanged)
 
 public:
@@ -136,13 +145,34 @@ public:
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
 	[[nodiscard]] QString newWindowDirectory() const { return this->mValues.newWindowDirectory; }
 	[[nodiscard]] QVariantMap keybinds() const;
+	[[nodiscard]] QVariantMap values() const { return toMap(this->mValues); }
+	[[nodiscard]] QVariantMap defaults() const { return toMap({}); }
+	[[nodiscard]] QString fileError() const { return this->mFileError; }
+	[[nodiscard]] QString writeError() const { return this->mWriteError; }
+
+	// Writes one setting to the file, which keeps its order and formatting. False if the value is
+	// not allowed or the file cannot be written.
+	Q_INVOKABLE bool set(const QString& key, const QVariant& value);
+	// Writes the default of every setting that is in the file, the keybinds included.
+	Q_INVOKABLE bool resetAll();
+	// Opens the file with the desktop's program for it; creates it if there is none.
+	Q_INVOKABLE bool openFile();
+	// The installed font families whose characters all have the same width.
+	Q_INVOKABLE [[nodiscard]] QStringList monospaceFonts() const;
+
 	[[nodiscard]] QStringList problems() const { return this->mProblems; }
 
 signals:
 	void changed();
 	void problemsChanged();
+	void writeErrorChanged();
 
 private:
+	[[nodiscard]] static QVariantMap toMap(const Values& values);
+	// The file's text, "{}" for an empty or missing one; nothing (and writeError) if it cannot be used.
+	[[nodiscard]] std::optional<QByteArray> readForChange();
+	bool save(const QByteArray& json);
+	bool fail(const QString& why);
 	void reload();
 	void rewatch();
 
@@ -151,4 +181,6 @@ private:
 	QFileSystemWatcher mWatcher;
 	QTimer mDebounce;
 	QStringList mProblems;
+	QString mFileError;
+	QString mWriteError;
 };

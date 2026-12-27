@@ -3,15 +3,20 @@
 #include <algorithm>
 
 #include <QDebug>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontDatabase>
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QKeySequence>
+#include <QSaveFile>
 #include <QStandardPaths>
-#include <optional>
+#include <QUrl>
+
+#include "jsonedit.hpp"
 
 namespace {
 
@@ -128,6 +133,8 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"fullscreen", {"Ctrl+Return", "F11"}},
 	    {"openFileManager", {}},
 	    {"toggleMenu", {}},
+	    {"openSettings", {"Ctrl+,"}},
+	    {"openShortcuts", {}},
 	};
 	for (int i = 1; i <= 9; i++) m[QStringLiteral("gotoTab%1").arg(i)] = {QStringLiteral("Alt+%1").arg(i)};
 	return m;
@@ -238,6 +245,7 @@ void ConsoleSettings::load(const QString& path) {
 void ConsoleSettings::reload() {
 	Values next; // defaults when the file does not exist
 	QStringList problems;
+	QString fileError;
 
 	QFile file(this->mPath);
 	if (file.open(QIODevice::ReadOnly)) {
@@ -245,12 +253,14 @@ void ConsoleSettings::reload() {
 		if (QString error; !data.trimmed().isEmpty() && !parse(data, next, &error, &problems)) {
 			// A half-saved file must not reset the running app: keep what we have.
 			next = this->mValues;
+			fileError = error;
 			problems = {error + QStringLiteral(" (the last valid settings stay)")};
 		}
 	}
 	this->rewatch();
 
 	for (const auto& problem: problems) qWarning().noquote() << "settings" << this->mPath << "-" << problem;
+	this->mFileError = fileError; // part of the problems, which tell when it changes
 	if (problems != this->mProblems || !problems.isEmpty()) {
 		this->mProblems = problems;
 		emit this->problemsChanged();
@@ -258,6 +268,129 @@ void ConsoleSettings::reload() {
 	if (next == this->mValues) return;
 	this->mValues = next;
 	emit this->changed();
+}
+
+QVariantMap ConsoleSettings::toMap(const Values& v) {
+	return {
+	    {"fontFamily", v.fontFamily},
+	    {"fontSize", v.fontSize},
+	    {"cursorStyle", v.cursorStyle},
+	    {"cursorBlink", v.cursorBlink},
+	    {"scrollbackLines", v.scrollbackLines},
+	    {"scrollbackMemory", v.scrollbackMemory},
+	    {"paddingX", v.paddingX},
+	    {"paddingY", v.paddingY},
+	    {"command", v.command},
+	    {"workingDirectory", v.workingDirectory},
+	    {"tabBar", v.tabBar},
+	    {"newTabButton", v.newTabButton},
+	    {"menuButton", v.menuButton},
+	    {"newTabDirectory", v.newTabDirectory},
+	    {"newWindowDirectory", v.newWindowDirectory},
+	    {"scrollbar", v.scrollbar},
+	    {"confirmClose", v.confirmClose},
+	    {"keepTabOpen", v.keepTabOpen},
+	    {"findBarPosition", v.findBarPosition},
+	    {"allAction", v.allAction},
+	    {"linkClick", v.linkClick},
+	    {"mouseShiftCapture", v.mouseShiftCapture},
+	    {"programClipboard", v.programClipboard},
+	    {"zoomScope", v.zoomScope},
+	    {"zoomWheel", v.zoomWheel},
+	    {"zoomHint", v.zoomHint},
+	    {"bell", v.bell},
+	    {"copyHint", v.copyHint},
+	    {"linkUnderlineAll", v.linkUnderlineAll},
+	    {"newTabPosition", v.newTabPosition},
+	    {"tabSwitch", v.tabSwitch},
+	};
+}
+
+bool ConsoleSettings::fail(const QString& why) {
+	if (!why.isEmpty()) qWarning().noquote() << "settings" << this->mPath << "-" << why;
+	if (why != this->mWriteError) {
+		this->mWriteError = why;
+		emit this->writeErrorChanged();
+	}
+	return why.isEmpty();
+}
+
+std::optional<QByteArray> ConsoleSettings::readForChange() {
+	QFile file(this->mPath);
+	if (!file.exists()) return QByteArrayLiteral("{}\n");
+	if (!file.open(QIODevice::ReadOnly)) {
+		this->fail(file.errorString());
+		return std::nullopt;
+	}
+	const auto json = file.readAll();
+	if (json.trimmed().isEmpty()) return QByteArrayLiteral("{}\n");
+	Values ignored;
+	if (QString error; !parse(json, ignored, &error)) {
+		this->fail(error);
+		return std::nullopt;
+	}
+	return json;
+}
+
+bool ConsoleSettings::save(const QByteArray& json) {
+	QDir().mkpath(QFileInfo(this->mPath).absolutePath());
+	QSaveFile file(this->mPath); // follows a link to the real file and keeps the permissions
+	file.setDirectWriteFallback(true);
+	if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit()) return this->fail(file.errorString());
+	this->fail({});
+	this->reload();
+	return true;
+}
+
+bool ConsoleSettings::set(const QString& key, const QVariant& value) {
+	if (!toMap({}).contains(key)) return false;
+	const auto old = this->readForChange();
+	if (!old) return false;
+	const auto json = jsonedit::set(*old, {key}, QJsonValue::fromVariant(value));
+
+	Values result;
+	QStringList problems;
+	if (!parse(json, result, nullptr, &problems)) return false;
+	for (const auto& problem: problems) {
+		if (problem.section(": ", 1, 1) == key) return false; // not a value for this setting
+	}
+	return this->save(json);
+}
+
+bool ConsoleSettings::resetAll() {
+	auto json = this->readForChange();
+	if (!json) return false;
+	const auto file = QJsonDocument::fromJson(*json).object();
+	const auto defaults = toMap({});
+	for (auto it = defaults.begin(); it != defaults.end(); ++it) {
+		if (file.contains(it.key())) *json = jsonedit::set(*json, {it.key()}, QJsonValue::fromVariant(it.value()));
+	}
+	if (const auto keybinds = file.value("keybinds"); keybinds.isObject()) {
+		for (const auto& [action, keys]: defaultKeybinds()) {
+			if (!keybinds.toObject().contains(action)) continue;
+			const QJsonValue value = keys.isEmpty() ? QJsonValue("none") : keys.size() == 1 ? QJsonValue(keys.first()) : QJsonValue(QJsonArray::fromStringList(keys));
+			*json = jsonedit::set(*json, {"keybinds", action}, value);
+		}
+	} else if (!keybinds.isUndefined()) {
+		*json = jsonedit::set(*json, {"keybinds"}, QJsonObject());
+	}
+	return this->save(*json);
+}
+
+bool ConsoleSettings::openFile() {
+	if (!QFileInfo::exists(this->mPath) && !this->save("{}\n")) return false;
+	return QDesktopServices::openUrl(QUrl::fromLocalFile(this->mPath));
+}
+
+QStringList ConsoleSettings::monospaceFonts() const {
+	QStringList families;
+	for (const auto& family: QFontDatabase::families()) {
+		if (QFontDatabase::isPrivateFamily(family) || !QFontDatabase::isFixedPitch(family)) continue;
+		// Not the emoji and symbol fonts, nor the icon font the widgets bring along.
+		if (!QFontDatabase::writingSystems(family).contains(QFontDatabase::Latin) || family.startsWith("DCommon")) continue;
+		families << family;
+	}
+	return families;
 }
 
 void ConsoleSettings::rewatch() {

@@ -344,6 +344,13 @@ FloatingWindow {
         selectTab((currentIndex + delta + tabs.count) % tabs.count);
     }
 
+    // Opens the settings, at a page if given; a window already open comes to the front.
+    function openSettings(page) {
+        if (!settingsLoader.active)
+            settingsLoader.active = true;
+        settingsLoader.item.show(page);
+    }
+
     // Ends the app without asking again.
     function quit() {
         CloseGuard.armed = false;
@@ -480,6 +487,12 @@ FloatingWindow {
         target: CloseGuard
         property: "armed"
         value: AppSettings.confirmClose !== "never"
+    }
+
+    Binding {
+        target: CloseGuard
+        property: "window"
+        value: tabBand.Window.window
     }
 
     Connections {
@@ -1087,11 +1100,24 @@ FloatingWindow {
             }
         }
 
-        // TODO: opens the settings window once there is one.
         DMenuItem {
             iconName: "settings"
             text: I18n.tr("Settings", "window menu item")
-            enabled: false
+            shortcutText: window.hint("openSettings")
+            onClicked: {
+                windowMenu.close();
+                window.openSettings();
+            }
+        }
+
+        DMenuItem {
+            iconName: "keyboard"
+            text: I18n.tr("Keyboard Shortcuts", "window menu item")
+            shortcutText: window.hint("openShortcuts")
+            onClicked: {
+                windowMenu.close();
+                window.openSettings("shortcuts");
+            }
         }
 
         DMenuItem {
@@ -1102,6 +1128,14 @@ FloatingWindow {
                 windowMenu.close();
                 window.closeWindow();
             }
+        }
+    }
+
+    LazyLoader {
+        id: settingsLoader
+
+        SettingsWindow {
+            onCloseRequested: settingsLoader.active = false
         }
     }
 
@@ -1152,7 +1186,18 @@ FloatingWindow {
     Shortcut {
         sequences: AppSettings.keybinds.toggleMenu ?? []
         context: Qt.ApplicationShortcut
+        enabled: window.focused // not from the settings window
         onActivated: window.toggleWindowMenu()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.openSettings ?? []
+        onActivated: window.openSettings()
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.openShortcuts ?? []
+        onActivated: window.openSettings("shortcuts")
     }
 
     Shortcut {

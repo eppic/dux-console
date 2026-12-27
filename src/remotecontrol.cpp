@@ -1,5 +1,7 @@
 #include "remotecontrol.hpp"
 
+#include "closeguard.hpp"
+
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
@@ -135,14 +137,12 @@ void RemoteControl::broadcast(const QVariantMap& request) {
 }
 
 void RemoteControl::activateWindow(const QString& token) {
-	for (auto* window: QGuiApplication::topLevelWindows()) {
-		if (!window->isVisible() || window->transientParent()) continue;
-		// Qt's Wayland backend hands this token to xdg-activation and clears it.
-		if (!token.isEmpty()) qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
-		window->requestActivate();
-		qunsetenv("XDG_ACTIVATION_TOKEN");
-		return;
-	}
+	auto* window = CloseGuard::mainWindow();
+	if (!window) return;
+	// Qt's Wayland backend hands this token to xdg-activation and clears it.
+	if (!token.isEmpty()) qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());
+	window->requestActivate();
+	qunsetenv("XDG_ACTIVATION_TOKEN");
 }
 
 void RemoteControl::openWindow(const QString& directory) {
@@ -247,4 +247,8 @@ QByteArray RemoteControl::send(const QJsonObject& request, qint64 window, QStrin
 	answer = answer.trimmed();
 	if (answer.isEmpty()) *error = QStringLiteral("the window did not answer");
 	return answer;
+}
+
+QString RemoteControl::appVersion() {
+	return QStringLiteral(STARCH_CONSOLE_VERSION);
 }

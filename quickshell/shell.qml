@@ -12,7 +12,10 @@ import qs.Modules
 import qs.Services
 
 ShellRoot {
-    Component.onCompleted: Style.theme = DmsColors
+    Component.onCompleted: {
+        Style.theme = DmsColors;
+        Style.settings = AppSettings;
+    }
 
     MainWindow {}
 }

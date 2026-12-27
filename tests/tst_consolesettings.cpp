@@ -1,5 +1,6 @@
 #include <QKeySequence>
 #include <QDir>
+#include <QMetaProperty>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -11,6 +12,11 @@ static void write(const QString& path, const QByteArray& data) {
 	QFile f(path);
 	QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
 	f.write(data);
+}
+
+static QByteArray read(const QString& path) {
+	QFile f(path);
+	return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
 
 class TstConsoleSettings: public QObject {
@@ -198,6 +204,102 @@ private slots:
 		QCOMPARE(v.newTabButton, QString("left"));
 	}
 
+	void setKeepsTheRestOfTheFile() {
+		QTemporaryDir dir;
+		const auto p = dir.filePath("settings.json");
+		write(p, "{\n    \"mine\": [1, {\"fontSize\": 3}],\n    \"fontSize\" : 11,\n\n    \"bell\": \"off, \\\"}\",\n    \"tabBar\": \"always\"\n}\n");
+		ConsoleSettings s;
+		s.load(p);
+		QSignalSpy spy(&s, &ConsoleSettings::changed);
+		QVERIFY(s.set("fontSize", 15));
+		QCOMPARE(s.fontSize(), 15.0); // at once
+		QCOMPARE(spy.count(), 1);
+		QVERIFY(s.set("command", QString("say \"hü\"")));
+		QCOMPARE(read(p), QByteArray("{\n    \"mine\": [1, {\"fontSize\": 3}],\n    \"fontSize\" : 15,\n\n    \"bell\": \"off, \\\"}\",\n    \"tabBar\": \"always\",\n    \"command\": \"say \\\"hü\\\"\"\n}\n"));
+		QCOMPARE(s.command(), QString("say \"hü\""));
+		QVERIFY(s.writeError().isEmpty());
+	}
+
+	void setCreatesTheFile() {
+		QTemporaryDir dir;
+		const auto p = dir.filePath("a/b/settings.json");
+		ConsoleSettings s;
+		s.load(p);
+		QVERIFY(s.set("zoomHint", false));
+		QCOMPARE(read(p), QByteArray("{\n  \"zoomHint\": false\n}\n"));
+		write(p, "");
+		QVERIFY(s.set("fontSize", 12.5));
+		QCOMPARE(read(p), QByteArray("{\n  \"fontSize\": 12.5\n}\n"));
+		write(p, "{\"a\":1}");
+		QVERIFY(s.set("fontSize", 9));
+		QCOMPARE(read(p), QByteArray("{\"a\":1, \"fontSize\": 9}"));
+	}
+
+	void setRefusesWhatDoesNotFit() {
+		QTemporaryDir dir;
+		const auto p = dir.filePath("settings.json");
+		const QByteArray good = R"({"fontSize": 11, "tabBar": "bogus"})";
+		write(p, good);
+		ConsoleSettings s;
+		s.load(p);
+		QVERIFY(!s.set("fontSize", 1000));
+		QVERIFY(!s.set("fontSize", QString("big")));
+		QVERIFY(!s.set("bell", QString("loud")));
+		QVERIFY(!s.set("nothing", 1));
+		QCOMPARE(read(p), good);
+		QVERIFY(s.set("fontSize", 12)); // a mistake elsewhere does not matter
+
+		const QByteArray broken = "{\n  \"fontSize\": 11\n  \"bell\": \"off\"\n}";
+		write(p, broken);
+		QVERIFY(!s.set("fontSize", 14));
+		QVERIFY(!s.resetAll());
+		QVERIFY(s.writeError().startsWith("line 3"));
+		QCOMPARE(read(p), broken);
+		QTRY_VERIFY_WITH_TIMEOUT(s.fileError().startsWith("line 3"), 3000);
+		write(p, good);
+		QTRY_VERIFY_WITH_TIMEOUT(s.fileError().isEmpty(), 3000);
+	}
+
+	void setFollowsALink() {
+		QTemporaryDir dir;
+		const auto real = dir.filePath("real.json");
+		const auto link = dir.filePath("settings.json");
+		write(real, "{}");
+		QVERIFY(QFile::link(real, link));
+		QVERIFY(QFile::setPermissions(real, QFile::ReadOwner | QFile::WriteOwner));
+		ConsoleSettings s;
+		s.load(link);
+		QVERIFY(s.set("fontSize", 20));
+		QVERIFY(QFileInfo(link).isSymLink());
+		QVERIFY(read(real).contains("20"));
+		QVERIFY(!(QFile::permissions(real) & QFile::ReadOther));
+	}
+
+	void resetAllWritesTheDefaults() {
+		QTemporaryDir dir;
+		const auto p = dir.filePath("settings.json");
+		write(p, "{\n  \"fontSize\": 30,\n  \"mine\": true,\n  \"keybinds\": {\n    \"copy\": \"Ctrl+X\",\n    \"zoomIn\": \"none\",\n    \"toggleMenu\": \"F10\",\n    \"what\": 1\n  }\n}\n");
+		ConsoleSettings s;
+		s.load(p);
+		QVERIFY(s.resetAll());
+		QCOMPARE(read(p), QByteArray("{\n  \"fontSize\": 12,\n  \"mine\": true,\n  \"keybinds\": {\n    \"copy\": \"Ctrl+Shift+C\",\n    \"zoomIn\": [\"Ctrl++\", \"Ctrl+=\"],\n    \"toggleMenu\": \"none\",\n    \"what\": 1\n  }\n}\n"));
+		QCOMPARE(s.values(), s.defaults());
+	}
+
+	// A new setting has to be added to toMap, too.
+	void valuesHoldEverySetting() {
+		ConsoleSettings s;
+		const auto& meta = ConsoleSettings::staticMetaObject;
+		for (int i = meta.propertyOffset(); i < meta.propertyCount(); i++) {
+			const auto property = meta.property(i);
+			const auto name = QString(property.name());
+			if (QString(property.notifySignal().name()) != "changed" || name == "keybinds" || name == "values") continue;
+			QVERIFY2(s.values().contains(name), property.name());
+			QCOMPARE(s.values().value(name), property.read(&s));
+			QVERIFY(s.defaults().contains(name));
+		}
+	}
+
 	void menuButton() {
 		ConsoleSettings::Values v;
 		QVERIFY(v.menuButton);
@@ -279,6 +381,8 @@ private slots:
 		QCOMPARE(k.at("closeWindow"), QStringList{"Ctrl+Shift+Q"});
 		QVERIFY(k.at("openFileManager").isEmpty());
 		QVERIFY(k.at("toggleMenu").isEmpty());
+		QCOMPARE(k.at("openSettings"), QStringList{"Ctrl+,"});
+		QVERIFY(k.at("openShortcuts").isEmpty());
 		QVERIFY(k.at("nextTab").contains("Ctrl+Tab"));
 		QVERIFY(k.at("previousTab").contains("Ctrl+Shift+PgUp"));
 		QCOMPARE(k.at("gotoTab1"), QStringList{"Alt+1"});

@@ -31,6 +31,8 @@ add_library(starch-console-core STATIC
     src/commandline.hpp
     src/consolesettings.cpp
     src/consolesettings.hpp
+    src/jsonedit.cpp
+    src/jsonedit.hpp
     src/launchoptions.cpp
     src/launchoptions.hpp
     src/links.cpp
@@ -43,6 +45,7 @@ add_library(starch-console-core STATIC
     src/terminalitem.hpp
 )
 target_include_directories(starch-console-core PUBLIC src)
+target_compile_definitions(starch-console-core PRIVATE STARCH_CONSOLE_VERSION="${PROJECT_VERSION}")
 target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT PkgConfig::CANBERRA)
 
 add_executable(starch-console src/main.cpp)

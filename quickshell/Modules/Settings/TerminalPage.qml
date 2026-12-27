@@ -1,0 +1,70 @@
+import QtQuick
+import qs.DCommon.Common
+import qs.DCommon.Settings
+
+SettingsPage {
+    SettingsCard {
+        title: I18n.tr("Startup", "settings section")
+
+        InputRow {
+            title: I18n.tr("Command", "setting name")
+            settingKey: "command"
+            subtitle: I18n.tr("Runs in new tabs instead of your shell", "setting description")
+            keywords: "shell bash fish zsh"
+            placeholderText: I18n.tr("Your shell", "placeholder, used while the command setting is empty")
+        }
+
+        InputRow {
+            title: I18n.tr("Start Folder", "setting name")
+            settingKey: "workingDirectory"
+            subtitle: I18n.tr("Full path, for the first tab and wherever Start Folder is chosen", "setting description")
+            keywords: I18n.tr("directory path home", "settings search keywords, space separated, add synonyms in your language")
+            placeholderText: I18n.tr("Home folder", "placeholder, used while the start folder setting is empty")
+        }
+    }
+
+    SettingsCard {
+        title: I18n.tr("History", "settings section")
+
+        InputRow {
+            title: I18n.tr("History Lines", "setting name")
+            settingKey: "scrollbackLines"
+            subtitle: I18n.tr("Lines kept per tab, up to 1000000", "setting description")
+            keywords: I18n.tr("scrollback buffer", "settings search keywords, space separated, add synonyms in your language")
+            numeric: true
+            maximum: 1000000
+        }
+
+        InputRow {
+            title: I18n.tr("History Memory", "setting name")
+            settingKey: "scrollbackMemory"
+            subtitle: I18n.tr("Per tab, 0 for no limit. The limit reached first counts", "setting description")
+            keywords: I18n.tr("scrollback buffer ram", "settings search keywords, space separated, add synonyms in your language")
+            numeric: true
+            maximum: 1000000
+            unit: "MB"
+        }
+    }
+
+    SettingsCard {
+        title: I18n.tr("Programs", "settings section")
+
+        ListRow {
+            text: I18n.tr("Bell", "setting name")
+            settingKey: "bell"
+            description: I18n.tr("When a program asks for attention", "setting description")
+            keywords: I18n.tr("sound alert urgent", "settings search keywords, space separated, add synonyms in your language")
+            options: [I18n.tr("Mark the tab", "bell choice"), I18n.tr("Play a sound", "bell choice"), I18n.tr("Mark and sound", "bell choice"), I18n.tr("Nothing", "bell choice")]
+            optionValues: ["visual", "sound", "both", "off"]
+        }
+
+        ChoiceRow {
+            text: I18n.tr("Keep Tab Open", "setting name")
+            settingKey: "keepTabOpen"
+            description: I18n.tr("After its program ended", "setting description")
+            keywords: I18n.tr("exit close failed", "settings search keywords, space separated, add synonyms in your language")
+            model: [I18n.tr("On Error", "keep tab open choice"), I18n.tr("Always", "keep tab open choice"), I18n.tr("Never", "keep tab open choice")]
+            values: ["error", "always", "never"]
+        }
+    }
+}

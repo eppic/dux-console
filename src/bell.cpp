@@ -1,5 +1,7 @@
 #include "bell.hpp"
 
+#include "closeguard.hpp"
+
 #include <canberra.h>
 
 #include <QDebug>
@@ -14,11 +16,7 @@ Bell::~Bell() {
 }
 
 void Bell::alert() {
-	for (auto* window: QGuiApplication::topLevelWindows()) {
-		if (!window->isVisible() || window->transientParent()) continue;
-		window->alert(0);
-		return;
-	}
+	if (auto* window = CloseGuard::mainWindow()) window->alert(0);
 }
 
 void Bell::play() {

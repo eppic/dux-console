@@ -47,6 +47,38 @@ Singleton {
     // What is wrong in the file, "line N: key: why"; empty when it is fine.
     readonly property var problems: config.problems
 
+    // For the settings window: the settings as they are in the file (key -> value, unset ones with
+    // their default), and changing them.
+    readonly property var values: config.values
+    readonly property string fileError: config.fileError
+    readonly property string writeError: config.writeError
+    readonly property var monospaceFonts: config.monospaceFonts()
+
+    function set(key, value) {
+        return config.set(key, value);
+    }
+
+    function resetAll() {
+        return config.resetAll();
+    }
+
+    function openFile() {
+        return config.openFile();
+    }
+
+    // What the reset buttons of the settings rows ask (Style.settings).
+    function hasSetting(key) {
+        return config.defaults[key] !== undefined;
+    }
+
+    function isDefault(keys) {
+        return keys.every(key => config.values[key] === config.defaults[key]);
+    }
+
+    function resetToDefault(keys) {
+        keys.forEach(key => config.set(key, config.defaults[key]));
+    }
+
     // Fires on every reload that finds problems, also the same ones again.
     signal problemsReported
 
