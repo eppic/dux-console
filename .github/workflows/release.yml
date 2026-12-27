@@ -1,0 +1,103 @@
+name: Create Release
+
+# Push a tag like v0.1.0 to publish a release. A tag with a dash (v0.2.0-rc1) becomes a pre-release.
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and Test
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git cmake ninja pkgconf \
+            dux-qt-runtime libghostty-vt libcanberra qt6-base qt6-declarative wayland ttf-dejavu
+
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+
+      # Not as root: some tests wait for the "$" of a user's prompt.
+      - name: Run tests
+        run: |
+          useradd -m tester
+          chown -R tester build
+          runuser -u tester -- env QT_QPA_PLATFORM=offscreen ctest --test-dir build -j4 --output-on-failure
+
+  create_release:
+    name: Create GitHub Release
+    runs-on: ubuntu-24.04
+    needs: [test]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Check that the tag matches the version in CMakeLists.txt
+        run: |
+          BASE=$(sed -n 's/^project(dux-console .*VERSION \([0-9.]*\)).*/\1/p' CMakeLists.txt)
+          TAG=${GITHUB_REF_NAME#v}
+          if [ "${TAG%%-*}" != "$BASE" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $BASE"
+            exit 1
+          fi
+
+      - name: Generate changelog
+        run: |
+          PREVIOUS_TAG=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || echo "")
+          {
+            echo "## What's Changed"
+            echo
+            git log --pretty=format:"- %s (%h)" ${PREVIOUS_TAG:+"$PREVIOUS_TAG..HEAD"}
+            echo
+            if [ -n "$PREVIOUS_TAG" ]; then
+              echo
+              echo "**Full Changelog**: https://github.com/$GITHUB_REPOSITORY/compare/$PREVIOUS_TAG...$GITHUB_REF_NAME"
+            fi
+          } > "$RUNNER_TEMP/CHANGELOG.md"
+
+      # GitHub's own source archives lack the dux-qml-common submodule; this one is complete.
+      - name: Generate source tarball
+        run: |
+          NAME="dux-console-${GITHUB_REF_NAME#v}"
+          git ls-files -z --recurse-submodules | tar --null -T - \
+            --transform "s,^,$NAME/,S" --owner=0 --group=0 -czf "$RUNNER_TEMP/$NAME.tar.gz"
+          cd "$RUNNER_TEMP"
+          sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256"
+
+      - name: Create release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRERELEASE_FLAG=""
+          case "$GITHUB_REF_NAME" in
+            *-*) PRERELEASE_FLAG="--prerelease" ;;
+          esac
+          NAME="dux-console-${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag \
+            --title "Release $GITHUB_REF_NAME" \
+            --notes-file "$RUNNER_TEMP/CHANGELOG.md" \
+            $PRERELEASE_FLAG \
+            "$RUNNER_TEMP/$NAME.tar.gz" \
+            "$RUNNER_TEMP/$NAME.tar.gz.sha256" \
+            data/icons/hicolor/scalable/apps/io.github.eppic.dux-console.svg

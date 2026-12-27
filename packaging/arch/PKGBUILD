@@ -6,12 +6,13 @@
 pkgname=dux-console-git
 pkgver=0.1.0.r42.ga3a61a4
 pkgrel=1
-pkgdesc="Minimal terminal emulator in the Dux look"
+pkgdesc="Unofficial minimal terminal emulator in the look of the Dux apps"
 arch=('x86_64' 'aarch64')
+url="https://github.com/eppic/dux-console"
 license=('MIT')
-depends=('dux-qt-runtime' 'libghostty-vt>=1.1.0' 'libcanberra' 'qt6-base' 'qt6-declarative' 'wayland' 'gcc-libs' 'glibc')
+depends=('dux-qt-runtime' 'libghostty-vt>=1.1.0' 'libcanberra' 'qt6-base' 'qt6-declarative' 'wayland' 'hicolor-icon-theme' 'gcc-libs' 'glibc')
 makedepends=('cmake' 'ninja' 'git' 'pkgconf')
-checkdepends=('bash')
+checkdepends=('bash' 'ttf-dejavu')
 provides=('dux-console')
 conflicts=('dux-console')
 

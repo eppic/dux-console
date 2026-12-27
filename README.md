@@ -30,20 +30,27 @@ The terminal itself is [libghostty-vt](https://github.com/ghostty-org/ghostty), 
 
 ## Installation
 
-Dux Console is developed and tested on Arch Linux with niri. There are no releases or ready-made packages yet.
+Dux Console is developed and tested on Arch Linux with niri.
 
 ### Arch Linux
 
-`dux-qt-runtime` comes from the AUR, the rest from the official repositories:
+Install [dux-console](https://aur.archlinux.org/packages/dux-console) from the AUR:
 
 ```sh
-paru -S dux-qt-runtime-git
+paru -S dux-console
+```
+
+Or build a package of the latest state:
+
+```sh
 git clone --recurse-submodules https://github.com/eppic/dux-console.git
 cd dux-console/packaging/arch
 makepkg -si
 ```
 
 ### From source
+
+Take `dux-console-<version>.tar.gz` from the [releases](https://github.com/eppic/dux-console/releases) or clone the repository. GitHub's own "Source code" archives lack a submodule and do not build.
 
 You need a C++20 compiler, CMake 3.21 or newer, pkg-config, Qt 6 (Base and Declarative), dux-qt-runtime, libghostty-vt 1.1.0 or newer, libcanberra and the Wayland client library.
 
