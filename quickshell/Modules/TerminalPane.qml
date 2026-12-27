@@ -1,5 +1,5 @@
 import QtQuick
-import Starch.Console
+import Dux.Console
 import qs.Services
 
 // One terminal with the app's settings and DMS colors applied.

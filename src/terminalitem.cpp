@@ -43,7 +43,7 @@ constexpr int BellIntervalMs = 100;
 constexpr int ShellFailureMs = 450;
 constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
 // Set on a window once it was shown: terminals added to it later start right away.
-constexpr const char* WindowShownProperty = "starchConsoleShown";
+constexpr const char* WindowShownProperty = "duxConsoleShown";
 constexpr const char* TermName = "xterm-256color"; // $TERM, and the answer to XTGETTCAP "TN"
 constexpr int AutoscrollMs = 50;      // one row per tick near the edge, faster further out
 
@@ -741,7 +741,7 @@ void TerminalItem::ensureStarted(bool force) {
 	const QStringList env = {
 	    QStringLiteral("TERM=") + QLatin1String(TermName),
 	    QStringLiteral("COLORTERM=truecolor"),
-	    QStringLiteral("TERM_PROGRAM=starch-console"),
+	    QStringLiteral("TERM_PROGRAM=dux-console"),
 	};
 
 	this->mProgram = program;

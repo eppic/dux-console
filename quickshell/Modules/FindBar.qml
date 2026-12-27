@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
-import Starch.Console
+import Dux.Console
 import qs.DCommon.Common
 import qs.DCommon.Widgets
 import qs.Services

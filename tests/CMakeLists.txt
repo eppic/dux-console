@@ -1,6 +1,6 @@
 function(console_test name)
     add_executable(${name} ${name}.cpp)
-    target_link_libraries(${name} PRIVATE starch-console-core Qt6::Test)
+    target_link_libraries(${name} PRIVATE dux-console-core Qt6::Test)
     add_test(NAME ${name} COMMAND ${name})
 endfunction()
 

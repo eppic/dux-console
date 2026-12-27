@@ -2,7 +2,7 @@ import QtQuick
 import qs.DCommon.Common
 import qs.DCommon.Settings
 import qs.Services
-import Starch.Console
+import Dux.Console
 import "../../DCommon/Common/StockTheme.js" as StockTheme
 
 SettingsPage {

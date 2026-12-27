@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(starch-console LANGUAGES C CXX VERSION 0.1.0)
+project(dux-console LANGUAGES C CXX VERSION 0.1.0)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -10,8 +10,8 @@ find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Network Qml Quick Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(DQR REQUIRED IMPORTED_TARGET dux-qt-runtime)
 
-# Where the QML UI lives. Overridable at runtime with STARCH_CONSOLE_SHELL.
-set(STARCH_CONSOLE_SHELL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/quickshell"
+# Where the QML UI lives. Overridable at runtime with DUX_CONSOLE_SHELL.
+set(DUX_CONSOLE_SHELL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/quickshell"
     CACHE PATH "Default QML shell directory")
 
 # libghostty-vt is a system dependency (Arch: `libghostty-vt`).
@@ -23,7 +23,7 @@ pkg_check_modules(CANBERRA REQUIRED IMPORTED_TARGET libcanberra)
 # To ask the compositor whether it can blur.
 pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
 
-add_library(starch-console-core STATIC
+add_library(dux-console-core STATIC
     src/bell.cpp
     src/bell.hpp
     src/clipboardcache.cpp
@@ -51,28 +51,28 @@ add_library(starch-console-core STATIC
     src/terminalitem.cpp
     src/terminalitem.hpp
 )
-target_include_directories(starch-console-core PUBLIC src)
-target_compile_definitions(starch-console-core PRIVATE STARCH_CONSOLE_VERSION="${PROJECT_VERSION}")
-target_link_libraries(starch-console-core PUBLIC Qt6::Core Qt6::DBus Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT PkgConfig::CANBERRA PkgConfig::WAYLAND)
+target_include_directories(dux-console-core PUBLIC src)
+target_compile_definitions(dux-console-core PRIVATE DUX_CONSOLE_VERSION="${PROJECT_VERSION}")
+target_link_libraries(dux-console-core PUBLIC Qt6::Core Qt6::DBus Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick PkgConfig::GHOSTTY_VT PkgConfig::CANBERRA PkgConfig::WAYLAND)
 
-add_executable(starch-console src/main.cpp)
-target_compile_definitions(starch-console PRIVATE
-    STARCH_CONSOLE_SHELL_DIR="${STARCH_CONSOLE_SHELL_DIR}")
-target_link_libraries(starch-console PRIVATE starch-console-core PkgConfig::DQR)
+add_executable(dconsole src/main.cpp)
+target_compile_definitions(dconsole PRIVATE
+    DUX_CONSOLE_SHELL_DIR="${DUX_CONSOLE_SHELL_DIR}")
+target_link_libraries(dconsole PRIVATE dux-console-core PkgConfig::DQR)
 
 include(GNUInstallDirs)
-install(TARGETS starch-console RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-# The QML UI sits at <prefix>/share/starch-console/quickshell, where the binary looks for it.
+install(TARGETS dconsole RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+# The QML UI sits at <prefix>/share/dux-console/quickshell, where the binary looks for it.
 # quickshell/DCommon is a symlink into the submodule, so the real directory is installed instead.
-install(DIRECTORY quickshell/ DESTINATION ${CMAKE_INSTALL_DATADIR}/starch-console/quickshell
+install(DIRECTORY quickshell/ DESTINATION ${CMAKE_INSTALL_DATADIR}/dux-console/quickshell
     PATTERN "DCommon" EXCLUDE)
-install(DIRECTORY dux-qml-common/DCommon/ DESTINATION ${CMAKE_INSTALL_DATADIR}/starch-console/quickshell/DCommon)
-install(FILES data/io.github.eppic.starch-console.desktop
+install(DIRECTORY dux-qml-common/DCommon/ DESTINATION ${CMAKE_INSTALL_DATADIR}/dux-console/quickshell/DCommon)
+install(FILES data/io.github.eppic.dux-console.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES data/icons/hicolor/scalable/apps/io.github.eppic.starch-console.svg
+install(FILES data/icons/hicolor/scalable/apps/io.github.eppic.dux-console.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 # Icon themes (Dux Icons) recolor this one-color version to the desktop colors.
-install(FILES data/icons/hicolor/symbolic/apps/io.github.eppic.starch-console-symbolic.svg
+install(FILES data/icons/hicolor/symbolic/apps/io.github.eppic.dux-console-symbolic.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
 
 enable_testing()

@@ -38,8 +38,8 @@ private slots:
 		QVERIFY(s.command().isEmpty());
 	}
 
-	void defaultPathIsStarchConsole() {
-		QVERIFY(ConsoleSettings::defaultPath().endsWith("/starch-console/settings.json"));
+	void defaultPathIsInTheDuxFolder() {
+		QVERIFY(ConsoleSettings::defaultPath().endsWith("/dux/console/settings.json"));
 	}
 
 	void readsAllKeys() {

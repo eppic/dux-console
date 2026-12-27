@@ -2,9 +2,9 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
-import Starch.Console
+import Dux.Console
 
-// Terminal settings from ~/.config/starch-console/settings.json.
+// Terminal settings from ~/.config/dux/console/settings.json.
 // Unset values fall back to DMS (font) or built-in defaults.
 Singleton {
     id: root

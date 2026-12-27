@@ -114,8 +114,8 @@ QJsonObject LaunchOptions::request() const {
 QString LaunchOptions::usage() {
 	return QStringLiteral(
 	    "Usage:\n"
-	    "  starch-console [OPTIONS] [-e COMMAND [ARGS...]]\n"
-	    "  starch-console ctl ACTION [ARGS...] [--window PID]\n"
+	    "  dconsole [OPTIONS] [-e COMMAND [ARGS...]]\n"
+	    "  dconsole ctl ACTION [ARGS...] [--window PID]\n"
 	    "\n"
 	    "Options:\n"
 	    "  -e COMMAND [ARGS...]       Run COMMAND instead of the shell; everything after -e belongs to it\n"

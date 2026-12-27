@@ -31,13 +31,13 @@ int forward(const LaunchOptions& options, bool print) {
 	QString error;
 	const auto answer = RemoteControl::send(request, options.window, &error);
 	if (answer.isEmpty()) {
-		if (print) std::fprintf(stderr, "starch-console: %s\n", qPrintable(error));
+		if (print) std::fprintf(stderr, "dconsole: %s\n", qPrintable(error));
 		return -1;
 	}
 	const auto reply = QJsonDocument::fromJson(answer).object();
 	const bool ok = reply.value("ok").toBool();
 	if (print) std::printf("%s\n", answer.constData());
-	else if (!ok) std::fprintf(stderr, "starch-console: %s\n", qPrintable(reply.value("error").toString()));
+	else if (!ok) std::fprintf(stderr, "dconsole: %s\n", qPrintable(reply.value("error").toString()));
 	return ok ? 0 : 1;
 }
 
@@ -48,7 +48,7 @@ int main(int argc, char** argv) {
 	for (int i = 1; i < argc; i++) rawArgs.append(QString::fromLocal8Bit(argv[i]));
 	const auto options = LaunchOptions::parse(rawArgs, QDir::currentPath());
 	if (!options.error.isEmpty()) {
-		std::fprintf(stderr, "starch-console: %s\n\n%s", qPrintable(options.error), qPrintable(LaunchOptions::usage()));
+		std::fprintf(stderr, "dconsole: %s\n\n%s", qPrintable(options.error), qPrintable(LaunchOptions::usage()));
 		return 2;
 	}
 	switch (options.mode) {
@@ -68,39 +68,39 @@ int main(int argc, char** argv) {
 	RemoteControl::setStartup(options.command, options.workingDirectory, options.title);
 
 	// Types are registered process-wide, before the runtime creates its engine.
-	qmlRegisterType<ConsoleSettings>("Starch.Console", 1, 0, "ConsoleSettings");
-	qmlRegisterType<TerminalItem>("Starch.Console", 1, 0, "TerminalView");
-	qmlRegisterSingletonType<RemoteControl>("Starch.Console", 1, 0, "RemoteControl", [](QQmlEngine*, QJSEngine*) -> QObject* {
+	qmlRegisterType<ConsoleSettings>("Dux.Console", 1, 0, "ConsoleSettings");
+	qmlRegisterType<TerminalItem>("Dux.Console", 1, 0, "TerminalView");
+	qmlRegisterSingletonType<RemoteControl>("Dux.Console", 1, 0, "RemoteControl", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new RemoteControl();
 	});
-	qmlRegisterSingletonType<CloseGuard>("Starch.Console", 1, 0, "CloseGuard", [](QQmlEngine*, QJSEngine*) -> QObject* {
+	qmlRegisterSingletonType<CloseGuard>("Dux.Console", 1, 0, "CloseGuard", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new CloseGuard();
 	});
-	qmlRegisterSingletonType<Bell>("Starch.Console", 1, 0, "Bell", [](QQmlEngine*, QJSEngine*) -> QObject* {
+	qmlRegisterSingletonType<Bell>("Dux.Console", 1, 0, "Bell", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new Bell();
 	});
-	qmlRegisterSingletonType<Compositor>("Starch.Console", 1, 0, "Compositor", [](QQmlEngine*, QJSEngine*) -> QObject* {
+	qmlRegisterSingletonType<Compositor>("Dux.Console", 1, 0, "Compositor", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new Compositor();
 	});
-	qmlRegisterSingletonType<SystemTheme>("Starch.Console", 1, 0, "SystemTheme", [](QQmlEngine*, QJSEngine*) -> QObject* {
+	qmlRegisterSingletonType<SystemTheme>("Dux.Console", 1, 0, "SystemTheme", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new SystemTheme();
 	});
 
-	// QML UI directory: $STARCH_CONSOLE_SHELL, then the installed copy next to the binary
-	// (<prefix>/share/starch-console/quickshell), then the source tree this was built from.
+	// QML UI directory: $DUX_CONSOLE_SHELL, then the installed copy next to the binary
+	// (<prefix>/share/dux-console/quickshell), then the source tree this was built from.
 	std::string shellDir;
-	if (const char* env = std::getenv("STARCH_CONSOLE_SHELL"); env && *env) {
+	if (const char* env = std::getenv("DUX_CONSOLE_SHELL"); env && *env) {
 		shellDir = env;
 	} else {
 		std::error_code ec;
 		const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-		const auto installed = exe.parent_path().parent_path() / "share" / "starch-console" / "quickshell";
+		const auto installed = exe.parent_path().parent_path() / "share" / "dux-console" / "quickshell";
 		if (!ec && std::filesystem::exists(installed / "shell.qml")) shellDir = installed.string();
-		else shellDir = STARCH_CONSOLE_SHELL_DIR;
+		else shellDir = DUX_CONSOLE_SHELL_DIR;
 	}
 	const char* shell = shellDir.c_str();
 
-	// starch-console [extra runtime args] -> <argv0> -p <shell> [extra runtime args]
+	// dconsole [extra runtime args] -> <argv0> -p <shell> [extra runtime args]
 	std::vector<std::string> args {argv[0], "-p", shell};
 	for (const auto& a: options.runtimeArgs) args.emplace_back(a.toLocal8Bit().toStdString());
 

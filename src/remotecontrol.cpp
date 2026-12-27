@@ -51,8 +51,8 @@ QString RemoteControl::startupTitle() const { return gTitle; }
 
 QString RemoteControl::socketDirectory() {
 	auto base = qEnvironmentVariable("XDG_RUNTIME_DIR");
-	if (base.isEmpty()) return QStringLiteral("/tmp/starch-console-%1").arg(::getuid());
-	return base + QStringLiteral("/starch-console");
+	if (base.isEmpty()) return QStringLiteral("/tmp/dux-console-%1").arg(::getuid());
+	return base + QStringLiteral("/dux-console");
 }
 
 RemoteControl::RemoteControl(QObject* parent): QObject(parent) {
@@ -65,7 +65,7 @@ RemoteControl::RemoteControl(QObject* parent): QObject(parent) {
 	this->mServer->setSocketOptions(QLocalServer::UserAccessOption);
 	QLocalServer::removeServer(this->mPath); // left behind by an earlier process with this pid
 	if (!this->mServer->listen(this->mPath)) {
-		qWarning("starch-console: cannot listen on %s: %s", qPrintable(this->mPath), qPrintable(this->mServer->errorString()));
+		qWarning("dconsole: cannot listen on %s: %s", qPrintable(this->mPath), qPrintable(this->mServer->errorString()));
 		return;
 	}
 	QObject::connect(this->mServer, &QLocalServer::newConnection, this, &RemoteControl::onConnection);
@@ -250,5 +250,5 @@ QByteArray RemoteControl::send(const QJsonObject& request, qint64 window, QStrin
 }
 
 QString RemoteControl::appVersion() {
-	return QStringLiteral(STARCH_CONSOLE_VERSION);
+	return QStringLiteral(DUX_CONSOLE_VERSION);
 }

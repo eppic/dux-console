@@ -24,7 +24,7 @@ void Bell::play() {
 	this->mPool.start([this] {
 		if (!this->mContext && ca_context_create(&this->mContext) == CA_SUCCESS) {
 			ca_context_change_props(
-			    this->mContext, CA_PROP_APPLICATION_NAME, "Console", CA_PROP_APPLICATION_ID, "io.github.eppic.starch-console", nullptr
+			    this->mContext, CA_PROP_APPLICATION_NAME, "Console", CA_PROP_APPLICATION_ID, "io.github.eppic.dux-console", nullptr
 			);
 		}
 		if (this->mContext) {

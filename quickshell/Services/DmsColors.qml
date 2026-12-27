@@ -4,7 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.DCommon.Common
-import Starch.Console
+import Dux.Console
 import "../DCommon/Common/Contrast.js" as Contrast
 import "../DCommon/Common/StockTheme.js" as StockTheme
 import "../DCommon/Common/Tonal.js" as Tonal

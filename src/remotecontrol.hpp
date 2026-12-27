@@ -12,7 +12,7 @@ class QLocalServer;
 class QLocalSocket;
 
 // Lets other programs drive a running window: every window listens on
-// $XDG_RUNTIME_DIR/starch-console/<pid>.sock for one JSON line per connection and answers
+// $XDG_RUNTIME_DIR/dux-console/<pid>.sock for one JSON line per connection and answers
 // with one JSON line. The file's time marks when the window last had focus, so callers
 // reach the window used last.
 class RemoteControl: public QObject {

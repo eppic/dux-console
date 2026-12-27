@@ -3,13 +3,13 @@ Type=Application
 Name=Console
 GenericName=Terminal
 Comment=Minimal terminal in the Dux look
-Exec=starch-console
-Icon=io.github.eppic.starch-console
+Exec=dconsole
+Icon=io.github.eppic.dux-console
 Terminal=false
 Categories=System;TerminalEmulator;
 Keywords=shell;command;prompt;
 StartupNotify=false
-StartupWMClass=io.github.eppic.starch-console
+StartupWMClass=io.github.eppic.dux-console
 Actions=new-window;
 X-TerminalArgExec=-e
 X-TerminalArgDir=--working-directory=
@@ -17,4 +17,4 @@ X-TerminalArgTitle=--title=
 
 [Desktop Action new-window]
 Name=New Window
-Exec=starch-console
+Exec=dconsole

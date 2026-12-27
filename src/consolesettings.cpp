@@ -154,7 +154,7 @@ QVariantMap ConsoleSettings::defaultKeys() const {
 
 QString ConsoleSettings::defaultPath() {
 	return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-	     + QStringLiteral("/starch-console/settings.json");
+	     + QStringLiteral("/dux/console/settings.json");
 }
 
 bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error, QStringList* problems) {

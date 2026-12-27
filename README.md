@@ -52,7 +52,7 @@ git clone --recurse-submodules https://github.com/eppic/dux-console.git
 cd dux-console
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/starch-console
+./build/dconsole
 ```
 
 Started this way, it loads the interface from `quickshell/` in the checkout.
@@ -60,24 +60,24 @@ Started this way, it loads the interface from `quickshell/` in the checkout.
 ## Usage
 
 ```sh
-starch-console                                  # open a window
-starch-console --working-directory ~/projects   # start in a folder
-starch-console -e htop                          # run a program instead of the shell
-starch-console --new-tab -e htop                # the same as a tab in the last used window
+dconsole                                  # open a window
+dconsole --working-directory ~/projects   # start in a folder
+dconsole -e htop                          # run a program instead of the shell
+dconsole --new-tab -e htop                # the same as a tab in the last used window
 ```
 
-Everything after `-e` belongs to the program. `starch-console --help` lists all options.
+Everything after `-e` belongs to the program. `dconsole --help` lists all options.
 
 ### Remote control
 
-`starch-console ctl` controls an open window and answers in JSON:
+`dconsole ctl` controls an open window and answers in JSON:
 
 ```sh
-starch-console ctl list-tabs
-starch-console ctl new-tab --title Logs -e journalctl -f
-starch-console ctl focus-tab 2
-starch-console ctl rename-tab 2 Server
-starch-console ctl close-tab 2
+dconsole ctl list-tabs
+dconsole ctl new-tab --title Logs -e journalctl -f
+dconsole ctl focus-tab 2
+dconsole ctl rename-tab 2 Server
+dconsole ctl close-tab 2
 ```
 
 It talks to the window you used last. `--window PID` picks another one.
@@ -100,7 +100,7 @@ To change them, open **Keyboard Shortcuts** in the ⋮ menu.
 
 ## Settings
 
-Press Ctrl+, to open the settings. Changes apply right away and are saved in `~/.config/starch-console/settings.json`. You can also edit that file by hand; open windows pick up the changes.
+Press Ctrl+, to open the settings. Changes apply right away and are saved in `~/.config/dux/console/settings.json`. You can also edit that file by hand; open windows pick up the changes.
 
 ## Development
 

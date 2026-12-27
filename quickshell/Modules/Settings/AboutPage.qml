@@ -4,7 +4,7 @@ import qs.DCommon.Common
 import qs.DCommon.Settings
 import qs.DCommon.Widgets
 import qs.Services
-import Starch.Console
+import Dux.Console
 
 SettingsPage {
     id: root
@@ -13,7 +13,7 @@ SettingsPage {
 
     DHeroCard {
         brand: "Console"
-        caption: `starch-console ${RemoteControl.version()}`
+        caption: `dux-console ${RemoteControl.version()}`
     }
 
     SettingsCard {

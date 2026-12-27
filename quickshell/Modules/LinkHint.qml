@@ -1,5 +1,5 @@
 import QtQuick
-import Starch.Console
+import Dux.Console
 import qs.DCommon.Common
 
 // Where the link under the pointer leads, shown at the bottom left of the terminal while the keys

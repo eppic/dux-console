@@ -9,7 +9,7 @@
 #include <optional>
 #include <QTimer>
 
-// The app's settings, read from ~/.config/starch-console/settings.json and
+// The app's settings, read from ~/.config/dux/console/settings.json and
 // reloaded when the file changes. Every key is optional; a missing or invalid
 // value keeps its default. Empty strings mean "not set", so QML can fall back
 // (for example to the DMS monospace font).

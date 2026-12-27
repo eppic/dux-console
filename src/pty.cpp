@@ -25,7 +25,7 @@ namespace {
 // Variables that only make sense for this app's own UI process.
 bool dropFromChildEnv(const std::string& name) {
 	return name.rfind("QS_", 0) == 0 || name == "QSG_RENDER_LOOP" || name == "QT_QUICK_CONTROLS_STYLE"
-	    || name == "QT_WAYLAND_DISABLE_WINDOWDECORATION" || name == "STARCH_CONSOLE_SHELL";
+	    || name == "QT_WAYLAND_DISABLE_WINDOWDECORATION" || name == "DUX_CONSOLE_SHELL";
 }
 
 } // namespace

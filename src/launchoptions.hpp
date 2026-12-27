@@ -6,8 +6,8 @@
 
 // What the command line asks for.
 //
-//   starch-console [--working-directory DIR] [--title TEXT] [--new-tab] [-e COMMAND [ARGS...]]
-//   starch-console ctl ACTION [ARGS...] [--window PID] [...]
+//   dconsole [--working-directory DIR] [--title TEXT] [--new-tab] [-e COMMAND [ARGS...]]
+//   dconsole ctl ACTION [ARGS...] [--window PID] [...]
 //
 // Everything after -e belongs to the command. Options this app does not know are handed to the
 // runtime when a window starts, and refused for ctl.

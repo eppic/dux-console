@@ -6,7 +6,7 @@ import Quickshell
 import qs.DCommon.Common
 import qs.DCommon.Widgets
 import qs.Services
-import Starch.Console
+import Dux.Console
 
 FloatingWindow {
     id: window
@@ -124,7 +124,7 @@ FloatingWindow {
         RemoteControl.openWindow(AppSettings.newWindowDirectory === "active" ? currentPane?.currentDirectory() ?? "" : "");
     }
 
-    // ---- remote control (starch-console --new-tab / ctl) -------------------
+    // ---- remote control (dconsole --new-tab / ctl) -------------------
 
     function tabInfo(index) {
         const tab = tabs.get(index);

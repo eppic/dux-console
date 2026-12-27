@@ -1,5 +1,5 @@
 import QtQuick
-import Starch.Console
+import Dux.Console
 import qs.DCommon.Common
 import qs.DCommon.Widgets
 import qs.Services
