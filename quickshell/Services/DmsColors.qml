@@ -4,6 +4,8 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.DCommon.Common
+import "../DCommon/Common/Contrast.js" as Contrast
+import "../DCommon/Common/Tonal.js" as Tonal
 
 // Live view of the colors and fonts DankMaterialShell generates.
 // Doubles as the `theme` handed to the shared Dux widgets (see shell.qml);
@@ -83,7 +85,7 @@ Singleton {
         Binding {
             target: root
             property: "onPrimaryContainer"
-            value: root.role("on_primary_container", root.dark ? "#eaddff" : "#4f378b")
+            value: Contrast.readableOn(root.primaryContainer, [Qt.color(root.role("on_primary_container", "#eaddff")), root.surfaceText, root.surface])
         },
         Binding {
             target: root
@@ -116,7 +118,8 @@ Singleton {
     readonly property color surfaceTint: role("surface_tint", primary)
     readonly property color primary: role("primary", "#d0bcff")
     readonly property color primaryText: role("on_primary", "#381e72")
-    readonly property color primaryContainer: role("primary_container", "#4f378b")
+    // Softer than the shell's own, as in the other Dux apps.
+    readonly property color primaryContainer: Tonal.softContainer(primary, surfaceContainer, Tonal.defaultTint(surfaceContainer))
     readonly property color secondary: role("secondary", "#ccc2dc")
     readonly property color secondaryContainer: role("secondary_container", "#4a4458")
     readonly property color tertiary: role("tertiary", "#efb8c8")
