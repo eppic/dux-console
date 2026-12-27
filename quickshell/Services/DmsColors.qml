@@ -72,8 +72,35 @@ Singleton {
     readonly property real fontScale: typography.fontScale ?? 1
 
     // ---- theme for the shared widgets (Style.theme) ---------------------
-    // Note: no on<Role> properties here. QML parses those as signal handlers, so
-    // they read back as black. Style derives them from surfaceText, primaryText, ...
+    // Note: on<Role> properties cannot get a value where they are declared: QML parses that as a
+    // signal handler, and they read back as black. Style derives most of them from surfaceText,
+    // primaryText, ...; the ones it cannot derive are set by the Bindings.
+    property color onPrimaryContainer
+    property color onSecondaryContainer
+    property color onTertiaryContainer
+    property color onErrorContainer
+    readonly property list<QtObject> roleBindings: [
+        Binding {
+            target: root
+            property: "onPrimaryContainer"
+            value: root.role("on_primary_container", root.dark ? "#eaddff" : "#4f378b")
+        },
+        Binding {
+            target: root
+            property: "onSecondaryContainer"
+            value: root.role("on_secondary_container", root.dark ? "#e8def8" : "#4a4458")
+        },
+        Binding {
+            target: root
+            property: "onTertiaryContainer"
+            value: root.role("on_tertiary_container", root.dark ? "#ffd8e4" : "#633b48")
+        },
+        Binding {
+            target: root
+            property: "onErrorContainer"
+            value: root.role("on_error_container", root.dark ? "#f9dedc" : "#8c1d18")
+        }
+    ]
     readonly property color surface: role("surface", "#141218")
     readonly property color background: role("background", "#141218")
     readonly property color surfaceText: role("on_surface", "#e6e0e9")
