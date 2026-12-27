@@ -67,10 +67,5 @@ SettingsPage {
             model: [I18n.tr("Left", "button position"), I18n.tr("Right", "button position"), I18n.tr("Off", "button position")]
             values: ["left", "right", "off"]
         }
-
-        SwitchRow {
-            text: I18n.tr("Menu Button", "setting name")
-            settingKey: "menuButton"
-        }
     }
 }

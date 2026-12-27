@@ -122,7 +122,7 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"previousTab", {"Ctrl+Shift+Tab", "Ctrl+Shift+PgUp"}},
 	    {"copy", {"Ctrl+Shift+C"}},
 	    {"paste", {"Ctrl+Shift+V"}},
-	    {"allAction", {"Ctrl+Shift+A"}}, // copy all or select all, see the allAction setting
+	    {"allAction", {"Ctrl+Shift+A"}}, // select all, see the allAction setting
 	    {"clearScreen", {}}, // only from the menu unless bound
 	    {"find", {"Ctrl+Shift+F"}},
 	    {"findNext", {"F3"}},          // next goes up into older output
@@ -183,14 +183,13 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.number("paddingY", 0, 1000, v.paddingY);
 	r.choice("tabBar", {"always", "multiple"}, v.tabBar);
 	r.choice("newTabButton", {"left", "right", "off"}, v.newTabButton);
-	r.flag("menuButton", v.menuButton);
 	r.choice("newTabDirectory", {"active", "home"}, v.newTabDirectory);
 	r.choice("newWindowDirectory", {"active", "home"}, v.newWindowDirectory);
 	r.choice("scrollbar", {"auto", "always", "never"}, v.scrollbar);
 	r.choice("confirmClose", {"never", "running", "always"}, v.confirmClose);
 	r.choice("keepTabOpen", {"error", "always", "never"}, v.keepTabOpen);
 	r.choice("findBarPosition", {"topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"}, v.findBarPosition);
-	r.choice("allAction", {"selectAndCopy", "copy", "select"}, v.allAction);
+	r.choice("allAction", {"selectAndCopy", "select"}, v.allAction);
 	r.choice("linkClick", {"ctrl", "click", "off"}, v.linkClick);
 	r.choice("mouseShiftCapture", {"app", "never"}, v.mouseShiftCapture);
 	r.choice("programClipboard", {"write", "readWrite", "off"}, v.programClipboard);
@@ -284,7 +283,6 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"workingDirectory", v.workingDirectory},
 	    {"tabBar", v.tabBar},
 	    {"newTabButton", v.newTabButton},
-	    {"menuButton", v.menuButton},
 	    {"newTabDirectory", v.newTabDirectory},
 	    {"newWindowDirectory", v.newWindowDirectory},
 	    {"scrollbar", v.scrollbar},

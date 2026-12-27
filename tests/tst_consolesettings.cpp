@@ -125,7 +125,7 @@ private slots:
 		QVERIFY(ConsoleSettings::parse(R"({"allAction": "select"})", v));
 		QCOMPARE(v.allAction, QString("select"));
 		QVERIFY(ConsoleSettings::parse(R"({"allAction": "copy"})", v));
-		QCOMPARE(v.allAction, QString("copy"));
+		QCOMPARE(v.allAction, QString("selectAndCopy"));
 		QVERIFY(ConsoleSettings::parse(R"({"allAction": "everything"})", v));
 		QCOMPARE(v.allAction, QString("selectAndCopy"));
 	}
@@ -300,17 +300,6 @@ private slots:
 		}
 	}
 
-	void menuButton() {
-		ConsoleSettings::Values v;
-		QVERIFY(v.menuButton);
-		QVERIFY(ConsoleSettings::parse(R"({"menuButton": false})", v));
-		QVERIFY(!v.menuButton);
-		QStringList problems;
-		QVERIFY(ConsoleSettings::parse(R"({"menuButton": "left"})", v, nullptr, &problems));
-		QVERIFY(v.menuButton);
-		QCOMPARE(problems.size(), 1);
-	}
-
 	void newWindowDirectoryModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.newWindowDirectory, QString("active"));
@@ -445,7 +434,7 @@ private slots:
   "cursorBlink": 1,
   "paddingX": 5000,
   "zoomscope": "window",
-  "allAction": "copy",
+  "allAction": "select",
   "keybinds": {
     "copy": "Strg+X+",
     "zoomin": "Ctrl+I"

@@ -28,7 +28,6 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString workingDirectory READ workingDirectory NOTIFY changed)
 	Q_PROPERTY(QString tabBar READ tabBar NOTIFY changed)
 	Q_PROPERTY(QString newTabButton READ newTabButton NOTIFY changed)
-	Q_PROPERTY(bool menuButton READ menuButton NOTIFY changed)
 	Q_PROPERTY(QString newTabDirectory READ newTabDirectory NOTIFY changed)
 	Q_PROPERTY(QString newWindowDirectory READ newWindowDirectory NOTIFY changed)
 	Q_PROPERTY(QString scrollbar READ scrollbar NOTIFY changed)
@@ -74,7 +73,6 @@ public:
 		QString workingDirectory;
 		QString tabBar = QStringLiteral("multiple"); // multiple | always
 		QString newTabButton = QStringLiteral("left"); // left | right | off: where it is while there is no tab bar; off hides the tab bar's too
-		bool menuButton = true;
 		QString newTabDirectory = QStringLiteral("active"); // active | home
 		QString newWindowDirectory = QStringLiteral("active"); // active | home
 		QString scrollbar = QStringLiteral("auto"); // auto | always | never
@@ -82,7 +80,7 @@ public:
 		QString keepTabOpen = QStringLiteral("error"); // error | always | never: when a tab stays after its program ended
 		// topLeft | topCenter | topRight | bottomLeft | bottomCenter | bottomRight
 		QString findBarPosition = QStringLiteral("topRight");
-		QString allAction = QStringLiteral("selectAndCopy"); // selectAndCopy | copy | select: what "all" in the menu and its key do
+		QString allAction = QStringLiteral("selectAndCopy"); // selectAndCopy | select: what "all" in the menu and its key do
 		QString linkClick = QStringLiteral("ctrl"); // ctrl | click | off: how a link is opened
 		QString mouseShiftCapture = QStringLiteral("app"); // app | never: whether an app may ask for the mouse with Shift held
 		QString programClipboard = QStringLiteral("write"); // write | readWrite | off: what programs may do with the clipboard (OSC 52)
@@ -141,7 +139,6 @@ public:
 	[[nodiscard]] QString newTabPosition() const { return this->mValues.newTabPosition; }
 	[[nodiscard]] QString tabSwitch() const { return this->mValues.tabSwitch; }
 	[[nodiscard]] QString newTabButton() const { return this->mValues.newTabButton; }
-	[[nodiscard]] bool menuButton() const { return this->mValues.menuButton; }
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
 	[[nodiscard]] QString newWindowDirectory() const { return this->mValues.newWindowDirectory; }
 	[[nodiscard]] QVariantMap keybinds() const;

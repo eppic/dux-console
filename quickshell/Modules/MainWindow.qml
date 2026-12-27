@@ -72,23 +72,17 @@ FloatingWindow {
     }
 
     // A menu that closes hands the keyboard back, except to a dialog it just opened.
-    // settings.json "allAction": mark everything, copy everything, or both (the default).
+    // settings.json "allAction": mark everything, and copy it, too (the default).
     function allAction() {
-        if (AppSettings.allAction !== "copy")
-            currentPane?.selectAll();
+        currentPane?.selectAll();
         if (AppSettings.allAction !== "select")
             currentPane?.copyAll();
     }
 
     function allActionLabel() {
-        switch (AppSettings.allAction) {
-        case "select":
+        if (AppSettings.allAction === "select")
             return I18n.tr("Select All", "terminal menu item");
-        case "copy":
-            return I18n.tr("Copy All", "terminal menu item, copies the whole history");
-        default:
-            return I18n.tr("Select and Copy All", "terminal menu item, marks and copies the whole history");
-        }
+        return I18n.tr("Select and Copy All", "terminal menu item, marks and copies the whole history");
     }
 
     function focusTerminal() {
@@ -526,7 +520,7 @@ FloatingWindow {
         id: tabBand
 
         readonly property real buttonsReserve: tabButtons.ownButtons ? tabButtons.rowReserve : Style.spacingM
-        readonly property real trailingReserve: buttonsReserve + (tabsMenuButton.visible ? tabsMenuButton.width + Style.spacingS : 0)
+        readonly property real trailingReserve: buttonsReserve + tabsMenuButton.width + Style.spacingS
 
         anchors.top: parent.top
         anchors.left: parent.left
@@ -582,7 +576,6 @@ FloatingWindow {
             anchors.right: parent.right
             anchors.rightMargin: tabBand.buttonsReserve
             anchors.verticalCenter: parent.verticalCenter
-            visible: AppSettings.menuButton
         }
 
         DWindowHeader {
@@ -645,7 +638,7 @@ FloatingWindow {
         MenuButton {
             id: plainMenuButton
 
-            visible: AppSettings.menuButton && !plainHeader.compositorDecorated
+            visible: !plainHeader.compositorDecorated
         }
 
         // The line the tab bar's row has there too (buttonsDivider). Drawn here because the header's

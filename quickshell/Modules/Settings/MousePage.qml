@@ -43,11 +43,11 @@ SettingsPage {
         }
 
         ChoiceRow {
-            text: I18n.tr("Select All Action", "setting name, what the menu entry does")
+            text: I18n.tr("Select All", "setting name")
+            description: I18n.tr("Whether the menu entry and its shortcut also copy", "setting description")
             settingKey: "allAction"
-            keywords: I18n.tr("copy", "settings search keywords, space separated, add synonyms in your language")
-            model: [I18n.tr("Select and Copy", "select all choice"), I18n.tr("Copy", "select all choice"), I18n.tr("Select", "select all choice")]
-            values: ["selectAndCopy", "copy", "select"]
+            model: [I18n.tr("Select and Copy", "select all choice"), I18n.tr("Only Select", "select all choice")]
+            values: ["selectAndCopy", "select"]
         }
 
         SwitchRow {
