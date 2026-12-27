@@ -15,7 +15,6 @@ Singleton {
     readonly property string preset: config.preset
     readonly property bool alwaysBlack: config.alwaysBlack
     readonly property string motionDuration: config.motionDuration
-    readonly property string motionSpring: config.motionSpring
     readonly property bool enableRippleEffects: config.rippleEffects // the name Style asks for
     readonly property bool reduceMotion: config.reduceMotion
     readonly property string fontFamily: config.fontFamily !== "" ? config.fontFamily : DmsColors.monoFontFamily

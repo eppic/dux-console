@@ -117,13 +117,9 @@ Singleton {
         };
         const spec = specs[name] ?? specs.defaultSpatial;
         const scale = motionOff ? 1 : motionScale;
-        const bounce = name.endsWith("Spatial") ? ({
-                "smooth": 1.22,
-                "playful": 0.82
-            })[AppSettings.motionSpring] ?? 1 : 1;
         return {
             "stiffness": spec[0] / (scale * scale),
-            "damping": spec[1] / scale * bounce,
+            "damping": spec[1] / scale,
             "mass": 1
         };
     }

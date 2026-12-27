@@ -21,7 +21,6 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString preset READ preset NOTIFY changed)
 	Q_PROPERTY(bool alwaysBlack READ alwaysBlack NOTIFY changed)
 	Q_PROPERTY(QString motionDuration READ motionDuration NOTIFY changed)
-	Q_PROPERTY(QString motionSpring READ motionSpring NOTIFY changed)
 	Q_PROPERTY(bool rippleEffects READ rippleEffects NOTIFY changed)
 	Q_PROPERTY(bool reduceMotion READ reduceMotion NOTIFY changed)
 	Q_PROPERTY(QString fontFamily READ fontFamily NOTIFY changed)
@@ -75,7 +74,6 @@ public:
 		QString preset = QStringLiteral("purple"); // the palette for colorSource "preset" (StockTheme.js of the Dux library)
 		bool alwaysBlack = false; // pure black behind the terminal in the dark theme
 		QString motionDuration = QStringLiteral("medium"); // off | shorter | short | medium | long | longer
-		QString motionSpring = QStringLiteral("balanced"); // smooth | balanced | playful
 		bool rippleEffects = true; // the wave on a pressed button
 		bool reduceMotion = false; // no moving and growing, only fading
 		QString fontFamily;
@@ -133,7 +131,6 @@ public:
 	[[nodiscard]] QString preset() const { return this->mValues.preset; }
 	[[nodiscard]] bool alwaysBlack() const { return this->mValues.alwaysBlack; }
 	[[nodiscard]] QString motionDuration() const { return this->mValues.motionDuration; }
-	[[nodiscard]] QString motionSpring() const { return this->mValues.motionSpring; }
 	[[nodiscard]] bool rippleEffects() const { return this->mValues.rippleEffects; }
 	[[nodiscard]] bool reduceMotion() const { return this->mValues.reduceMotion; }
 	[[nodiscard]] QString fontFamily() const { return this->mValues.fontFamily; }

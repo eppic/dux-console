@@ -209,7 +209,6 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("preset", {"purple", "blue", "green", "orange", "red", "cyan", "pink", "amber", "coral", "monochrome"}, v.preset);
 	r.flag("alwaysBlack", v.alwaysBlack);
 	r.choice("motionDuration", {"off", "shorter", "short", "medium", "long", "longer"}, v.motionDuration);
-	r.choice("motionSpring", {"smooth", "balanced", "playful"}, v.motionSpring);
 	r.flag("rippleEffects", v.rippleEffects);
 	r.flag("reduceMotion", v.reduceMotion);
 	r.flag("linkUnderlineAll", v.linkUnderlineAll);
@@ -290,7 +289,6 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"preset", v.preset},
 	    {"alwaysBlack", v.alwaysBlack},
 	    {"motionDuration", v.motionDuration},
-	    {"motionSpring", v.motionSpring},
 	    {"rippleEffects", v.rippleEffects},
 	    {"reduceMotion", v.reduceMotion},
 	    {"fontFamily", v.fontFamily},

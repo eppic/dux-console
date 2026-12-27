@@ -130,14 +130,6 @@ SettingsPage {
             optionValues: ["off", "shorter", "short", "medium", "long", "longer"]
         }
 
-        ChoiceRow {
-            visible: !Style.reduceMotion
-            text: I18n.tr("Spring", "spring bounce setting name")
-            settingKey: "motionSpring"
-            model: [I18n.tr("Smooth", "spring bounce"), I18n.tr("Balanced", "spring bounce"), I18n.tr("Playful", "spring bounce")]
-            values: ["smooth", "balanced", "playful"]
-        }
-
         SwitchRow {
             visible: !Style.reduceMotion
             text: I18n.tr("Ripple Effects", "setting name")
