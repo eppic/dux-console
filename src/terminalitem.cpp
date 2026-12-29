@@ -206,6 +206,11 @@ bool isInteractiveShell(const QString& program, const QStringList& args) {
 	});
 }
 
+QString& shellIntegrationDir() {
+	static QString dir;
+	return dir;
+}
+
 QString fromGhostty(GhosttyString s) {
 	return QString::fromUtf8(reinterpret_cast<const char*>(s.ptr), static_cast<qsizetype>(s.len));
 }
@@ -252,6 +257,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_USERDATA, this);
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_WRITE_PTY, callback(&TerminalItem::cbWritePty));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_BELL, callback(&TerminalItem::cbBell));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, callback(&TerminalItem::cbSemanticPrompt));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callback(&TerminalItem::cbTitleChanged));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SIZE, callback(&TerminalItem::cbSize));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, callback(&TerminalItem::cbRenderHold));
@@ -500,6 +506,14 @@ void TerminalItem::setLinkClick(const QString& v) {
 	this->updateHoveredLink();
 }
 
+void TerminalItem::setShellIntegrationDir(const QString& dir) { shellIntegrationDir() = dir; }
+
+void TerminalItem::setShellIntegration(bool v) {
+	if (v == this->mShellIntegration) return;
+	this->mShellIntegration = v;
+	emit this->shellIntegrationChanged();
+}
+
 void TerminalItem::setMouseShiftCapture(const QString& v) {
 	if (v == this->mMouseShiftCapture) return;
 	this->mMouseShiftCapture = v;
@@ -738,7 +752,7 @@ void TerminalItem::ensureStarted(bool force) {
 
 	const auto cwd = this->startDirectory();
 
-	const QStringList env = {
+	QStringList env = {
 	    QStringLiteral("TERM=") + QLatin1String(TermName),
 	    QStringLiteral("COLORTERM=truecolor"),
 	    QStringLiteral("TERM_PROGRAM=dux-console"),
@@ -746,10 +760,26 @@ void TerminalItem::ensureStarted(bool force) {
 
 	this->mProgram = program;
 	this->mInteractiveShell = defaultShell || isInteractiveShell(program, args);
+	this->addShellIntegration(program, args, env);
 	this->mRuntime.start();
 	if (this->mPty.start(program, args, cwd, env, this->mCols, this->mRows)) {
 		this->mPty.resize(this->mCols, this->mRows, static_cast<int>(this->width()), static_cast<int>(this->height()));
 		emit this->runningChanged();
+	}
+}
+
+// Only for a shell started without options of its own, which could say which files to load.
+void TerminalItem::addShellIntegration(const QString& program, QStringList& args, QStringList& env) const {
+	const auto& dir = shellIntegrationDir();
+	if (!this->mShellIntegration || dir.isEmpty() || !args.isEmpty()) return;
+	const auto shell = program.section('/', -1);
+	if (shell == QLatin1String("bash")) {
+		const auto script = dir + QStringLiteral("/bash.sh");
+		if (QFileInfo::exists(script)) args = {QStringLiteral("--rcfile"), script};
+	} else if (shell == QLatin1String("zsh")) {
+		if (!QFileInfo::exists(dir + QStringLiteral("/zsh/.zshenv"))) return;
+		if (qEnvironmentVariableIsSet("ZDOTDIR")) env << QStringLiteral("DUX_CONSOLE_ZDOTDIR=") + qEnvironmentVariable("ZDOTDIR");
+		env << QStringLiteral("ZDOTDIR=") + dir + QStringLiteral("/zsh");
 	}
 }
 
@@ -993,6 +1023,13 @@ bool TerminalItem::cbColorScheme(GhosttyTerminal /*terminal*/, void* user, Ghost
 	return true;
 }
 
+void TerminalItem::cbSemanticPrompt(GhosttyTerminal /*terminal*/, void* user, const GhosttyTerminalSemanticPrompt* event) {
+	auto* self = static_cast<TerminalItem*>(user);
+	const auto lock = self->lockTerminal();
+	if (event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START) self->mPromptSeen = true;
+	self->mCommandRunning = event->kind == GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START;
+}
+
 void TerminalItem::cbRenderHold(GhosttyTerminal /*terminal*/, void* user, bool held) {
 	auto* self = static_cast<TerminalItem*>(user);
 	const auto lock = self->lockTerminal();
@@ -1052,6 +1089,21 @@ void TerminalItem::setScrollOffset(int v) {
 	if (this->mPointerInside) this->updateHoveredLink();
 	this->update();
 	emit this->scrollChanged();
+}
+
+void TerminalItem::jumpToPrompt(int direction) {
+	const auto lock = this->lockTerminal();
+	if (direction == 0 || !this->mPromptSeen || this->altScreen()) return;
+	const int before = this->scrollOffset();
+	GhosttyTerminalScrollViewport target {};
+	target.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT;
+	target.value.delta_prompt = direction;
+	ghostty_terminal_scroll_viewport(this->mTerm, target);
+	if (direction > 0 && this->scrollOffset() == before) this->setScrollOffset(0);
+	this->refreshScrollState();
+	if (this->mPointerInside) this->updateHoveredLink();
+	this->update();
+	emit this->scrolledByUser();
 }
 
 // Called after the terminal changed: QML hears about history, offset and screen changes.
@@ -1223,6 +1275,64 @@ void TerminalItem::copyAll() {
 	GhosttySelection selection {};
 	if (!this->allSelection(&selection)) return;
 	const auto text = this->formatSelection(selection);
+	if (text.isEmpty()) return;
+	QGuiApplication::clipboard()->setText(text);
+	emit this->copied();
+}
+
+bool TerminalItem::lastOutput(GhosttySelection* out) const {
+	const auto lock = this->lockTerminal();
+	if (!this->mPromptSeen || this->altScreen()) return false;
+	const int first = this->historyRows() - this->scrollbackCount();
+
+	bool ended = !this->mCommandRunning; // above the prompt of a running command they all have
+	for (int y = this->historyRows() + this->mRows - 1; y >= first; y--) {
+		GhosttyGridRef ref {};
+		GhosttyRow row = 0;
+		if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, 0, y), &ref) != GHOSTTY_SUCCESS) continue;
+		ghostty_grid_ref_row(&ref, &row);
+		GhosttyRowSemanticPrompt prompt = GHOSTTY_ROW_SEMANTIC_NONE;
+		ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &prompt);
+		if (prompt == GHOSTTY_ROW_SEMANTIC_PROMPT) ended = true;
+		if (prompt != GHOSTTY_ROW_SEMANTIC_NONE || !ended) continue;
+
+		for (int x = 0; x < this->mCols; x++) {
+			if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, x, y), &ref) != GHOSTTY_SUCCESS) break;
+			GhosttyCell cell = 0;
+			ghostty_grid_ref_cell(&ref, &cell);
+			bool text = false;
+			GhosttyCellSemanticContent content = GHOSTTY_CELL_SEMANTIC_OUTPUT;
+			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_TEXT, &text);
+			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &content);
+			if (!text || content != GHOSTTY_CELL_SEMANTIC_OUTPUT) continue;
+
+			GhosttySelection selection {};
+			if (ghostty_terminal_select_output(this->mTerm, &ref, &selection) != GHOSTTY_SUCCESS) return false;
+			// Nothing above it: what was printed before the first prompt (a greeting), unless the
+			// command's own prompt is no longer in the history.
+			GhosttyPointCoordinate start {};
+			ghostty_terminal_point_from_grid_ref(this->mTerm, &selection.start, GHOSTTY_POINT_TAG_SCREEN, &start);
+			if (start.y == 0 && this->historyRows() < this->mScrollbackMax) return false;
+			*out = selection;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool TerminalItem::hasLastOutput() const {
+	GhosttySelection selection {};
+	const auto lock = this->lockTerminal();
+	return this->lastOutput(&selection);
+}
+
+void TerminalItem::copyLastOutput() {
+	const auto lock = this->lockTerminal();
+	GhosttySelection selection {};
+	if (!this->lastOutput(&selection)) return;
+	auto text = this->formatSelection(selection);
+	while (text.endsWith('\n')) text.chop(1);
+	if (text.endsWith(QChar(0x23CE))) text.chop(1); // fish shows it after output without a newline
 	if (text.isEmpty()) return;
 	QGuiApplication::clipboard()->setText(text);
 	emit this->copied();

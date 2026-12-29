@@ -431,6 +431,13 @@ private slots:
 		QCOMPARE(v.programClipboard, QString("write"));
 	}
 
+	void shellIntegrationIsOnUnlessSwitchedOff() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.shellIntegration);
+		QVERIFY(ConsoleSettings::parse(R"({"shellIntegration": false})", v));
+		QVERIFY(!v.shellIntegration);
+	}
+
 	void keepTabOpenModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.keepTabOpen, QString("error"));

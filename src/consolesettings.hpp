@@ -33,6 +33,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(int paddingX READ paddingX NOTIFY changed)
 	Q_PROPERTY(int paddingY READ paddingY NOTIFY changed)
 	Q_PROPERTY(QString command READ command NOTIFY changed)
+	Q_PROPERTY(bool shellIntegration READ shellIntegration NOTIFY changed)
 	Q_PROPERTY(QString workingDirectory READ workingDirectory NOTIFY changed)
 	Q_PROPERTY(QString tabBar READ tabBar NOTIFY changed)
 	Q_PROPERTY(QString newTabButton READ newTabButton NOTIFY changed)
@@ -88,6 +89,7 @@ public:
 		int paddingY = 6;
 		QString command;
 		QString workingDirectory;
+		bool shellIntegration = true; // bash and zsh mark their prompts and output for the terminal
 		QString tabBar = QStringLiteral("multiple"); // multiple | always
 		QString newTabButton = QStringLiteral("left"); // left | right | off: where it is while there is no tab bar; off hides the tab bar's too
 		QString newTabDirectory = QStringLiteral("active"); // active | home
@@ -149,6 +151,7 @@ public:
 	[[nodiscard]] QString tabBar() const { return this->mValues.tabBar; }
 	[[nodiscard]] QString scrollbar() const { return this->mValues.scrollbar; }
 	[[nodiscard]] QString confirmClose() const { return this->mValues.confirmClose; }
+	[[nodiscard]] bool shellIntegration() const { return this->mValues.shellIntegration; }
 	[[nodiscard]] QString keepTabOpen() const { return this->mValues.keepTabOpen; }
 	[[nodiscard]] QString findBarPosition() const { return this->mValues.findBarPosition; }
 	[[nodiscard]] QString allAction() const { return this->mValues.allAction; }

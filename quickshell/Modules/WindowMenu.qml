@@ -10,12 +10,14 @@ ConsoleMenu {
 
     required property var window // the MainWindow
 
-    // Read when the menu opens; neither notifies.
+    // Read when the menu opens; none of them notifies.
     property bool selection: false
+    property bool output: false
     property string path: ""
 
     onAboutToShow: {
         selection = window.currentPane?.hasSelection() ?? false;
+        output = window.currentPane?.hasLastOutput() ?? false;
         path = window.currentPane?.currentDirectory() ?? "";
     }
     onClosed: window.focusTerminal()
@@ -72,6 +74,17 @@ ConsoleMenu {
         onClicked: {
             windowMenu.close();
             window.currentPane?.copySelection();
+        }
+    }
+
+    DMenuItem {
+        iconName: "terminal"
+        text: I18n.tr("Copy Last Output", "window menu item, copies what the last command printed")
+        shortcutText: window.hint("copyOutput")
+        enabled: windowMenu.output
+        onClicked: {
+            windowMenu.close();
+            window.currentPane?.copyLastOutput();
         }
     }
 

@@ -27,6 +27,7 @@ Singleton {
     readonly property int paddingX: config.paddingX
     readonly property int paddingY: config.paddingY
     readonly property string command: config.command
+    readonly property bool shellIntegration: config.shellIntegration
     readonly property string workingDirectory: config.workingDirectory
     readonly property string tabBar: config.tabBar
     readonly property string newTabButton: config.newTabButton

@@ -26,6 +26,7 @@ TerminalView {
     scrollbackMemory: AppSettings.scrollbackMemory
     paddingX: AppSettings.paddingX
     paddingY: AppSettings.paddingY
+    shellIntegration: AppSettings.shellIntegration
     keepOpen: AppSettings.keepTabOpen
     linkClick: AppSettings.linkClick
     mouseShiftCapture: AppSettings.mouseShiftCapture

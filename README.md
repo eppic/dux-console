@@ -28,6 +28,7 @@ The terminal itself is [libghostty-vt](https://github.com/ghostty-org/ghostty), 
 - Colors from DankMaterialShell, or ten presets if you do not use it; light and dark
 - See-through background, with blur if the compositor supports it
 - Clickable links, and copying from programs over SSH (OSC 52)
+- Jump between commands and copy the output of the last one, in bash, zsh and fish
 - Tabs stay open when their program fails, with a button to restart it
 - A settings window for every option, including the keyboard shortcuts
 - Remote control from scripts
@@ -104,6 +105,8 @@ It talks to the window you used last. `--window PID` picks another one.
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab |
 | Go to tab 1 to 9 | Alt+1 to Alt+9 |
 | Copy / paste | Ctrl+Shift+C / Ctrl+Shift+V |
+| Copy the output of the last command | Ctrl+Shift+L |
+| Previous / next command | Ctrl+Shift+Up / Ctrl+Shift+Down |
 | Find | Ctrl+Shift+F |
 | Zoom in / out / reset | Ctrl++ / Ctrl+- / Ctrl+0 |
 | Full screen | F11 or Ctrl+Return |
@@ -114,6 +117,12 @@ To change them, open **Keyboard Shortcuts** in the ⋮ menu.
 ## Settings
 
 Press Ctrl+, to open the settings. Changes apply right away and are saved in `~/.config/dux/console/settings.json`. You can also edit that file by hand; open windows pick up the changes.
+
+### Shell integration
+
+Jumping between commands and copying the last output need marks that the shell sets around its prompts. fish 4 does this by itself. For bash and zsh, Dux Console loads a small script when it starts the shell. It does not change any of your files. This works for a shell started without options of its own; turn it off under **Terminal > Shell Integration**.
+
+Over SSH it works if the shell on the server sets the marks itself.
 
 ## Troubleshooting
 

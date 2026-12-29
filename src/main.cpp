@@ -100,6 +100,8 @@ int main(int argc, char** argv) {
 		else shellDir = DUX_CONSOLE_SHELL_DIR;
 	}
 	const char* shell = shellDir.c_str();
+	// Next to it, installed as in the source tree.
+	TerminalItem::setShellIntegrationDir(QString::fromStdString((std::filesystem::absolute(shellDir).lexically_normal() / ".." / "shell-integration").lexically_normal().string()));
 
 	// dconsole [extra runtime args] -> <argv0> -p <shell> [extra runtime args]
 	std::vector<std::string> args {argv[0], "-p", shell};

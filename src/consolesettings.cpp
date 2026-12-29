@@ -123,6 +123,9 @@ std::map<QString, QStringList> ConsoleSettings::defaultKeybinds() {
 	    {"copy", {"Ctrl+Shift+C"}},
 	    {"paste", {"Ctrl+Shift+V"}},
 	    {"allAction", {"Ctrl+Shift+A"}}, // select all, see the allAction setting
+	    {"copyOutput", {"Ctrl+Shift+L"}}, // of the last command
+	    {"previousCommand", {"Ctrl+Shift+Up"}},
+	    {"nextCommand", {"Ctrl+Shift+Down"}},
 	    {"clearScreen", {}}, // only from the menu unless bound
 	    {"find", {"Ctrl+Shift+F"}},
 	    {"findNext", {"F3"}},          // next goes up into older output
@@ -180,6 +183,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.text("fontFamily", v.fontFamily);
 	r.text("command", v.command);
 	r.text("workingDirectory", v.workingDirectory);
+	r.flag("shellIntegration", v.shellIntegration);
 	r.number("fontSize", 1, 200, v.fontSize);
 	r.choice("cursorStyle", {"block", "bar", "underline"}, v.cursorStyle);
 	r.flag("cursorBlink", v.cursorBlink);
@@ -303,6 +307,7 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"paddingY", v.paddingY},
 	    {"command", v.command},
 	    {"workingDirectory", v.workingDirectory},
+	    {"shellIntegration", v.shellIntegration},
 	    {"tabBar", v.tabBar},
 	    {"newTabButton", v.newTabButton},
 	    {"newTabDirectory", v.newTabDirectory},

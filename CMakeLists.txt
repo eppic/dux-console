@@ -70,6 +70,8 @@ install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/launcher/dconsole DESTINATION ${CMA
 # quickshell/DCommon is a symlink into the submodule, so the real directory is installed instead.
 install(DIRECTORY quickshell/ DESTINATION ${CMAKE_INSTALL_DATADIR}/dux-console/quickshell
     PATTERN "DCommon" EXCLUDE)
+# Scripts for bash and zsh, one of them a dotfile.
+install(DIRECTORY shell-integration DESTINATION ${CMAKE_INSTALL_DATADIR}/dux-console)
 install(DIRECTORY dux-qml-common/DCommon/ DESTINATION ${CMAKE_INSTALL_DATADIR}/dux-console/quickshell/DCommon)
 install(FILES data/io.github.eppic.dux-console.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

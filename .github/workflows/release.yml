@@ -22,7 +22,7 @@ jobs:
       - name: Install dependencies
         run: |
           pacman -Syu --noconfirm --needed git cmake ninja pkgconf \
-            dux-qt-runtime libghostty-vt libcanberra qt6-base qt6-declarative wayland ttf-dejavu
+            dux-qt-runtime libghostty-vt libcanberra qt6-base qt6-declarative wayland ttf-dejavu fish zsh
 
       - uses: actions/checkout@v6
         with:

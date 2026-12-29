@@ -14,7 +14,7 @@ Singleton {
         },
         {
             "label": I18n.tr("Text", "shortcut group"),
-            "entries": [["copy", I18n.tr("Copy", "shortcut name")], ["paste", I18n.tr("Paste", "shortcut name")], ["allAction", I18n.tr("Select All", "shortcut name")], ["clearScreen", I18n.tr("Clear", "shortcut name")]]
+            "entries": [["copy", I18n.tr("Copy", "shortcut name")], ["paste", I18n.tr("Paste", "shortcut name")], ["allAction", I18n.tr("Select All", "shortcut name")], ["copyOutput", I18n.tr("Copy Last Output", "shortcut name, the output of the last command")], ["previousCommand", I18n.tr("Previous Command", "shortcut name, scrolls up to the prompt before")], ["nextCommand", I18n.tr("Next Command", "shortcut name, scrolls down to the next prompt")], ["clearScreen", I18n.tr("Clear", "shortcut name")]]
         },
         {
             "label": I18n.tr("Search", "shortcut group"),

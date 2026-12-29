@@ -923,6 +923,24 @@ FloatingWindow {
     }
 
     Shortcut {
+        sequences: AppSettings.keybinds.copyOutput ?? []
+        onActivated: window.currentPane?.copyLastOutput()
+    }
+
+    // Full-screen programs get these keys themselves.
+    Shortcut {
+        sequences: AppSettings.keybinds.previousCommand ?? []
+        enabled: !(window.currentPane?.altScreen ?? false)
+        onActivated: window.currentPane?.jumpToPrompt(-1)
+    }
+
+    Shortcut {
+        sequences: AppSettings.keybinds.nextCommand ?? []
+        enabled: !(window.currentPane?.altScreen ?? false)
+        onActivated: window.currentPane?.jumpToPrompt(1)
+    }
+
+    Shortcut {
         sequences: AppSettings.keybinds.clearScreen ?? []
         onActivated: window.currentPane?.clearScreen()
     }

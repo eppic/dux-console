@@ -96,6 +96,9 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QString endedProgram READ endedProgram NOTIFY endedChanged)
 	// Whether programs may use the clipboard and the middle-click selection by escape sequences
 	// (OSC 52), also over SSH: "write" lets them copy, "readWrite" lets them read as well, "off" neither.
+	// Loads the scripts that mark prompts and output into bash and zsh when they start (see
+	// addShellIntegration). fish marks them by itself.
+	Q_PROPERTY(bool shellIntegration READ shellIntegration WRITE setShellIntegration NOTIFY shellIntegrationChanged)
 	Q_PROPERTY(QString programClipboard READ programClipboard WRITE setProgramClipboard NOTIFY programClipboardChanged)
 	// The link under the pointer while the keys that open it are held, empty without one; where it
 	// is drawn, in item coordinates (rows it spans are covered whole); and whether it may be opened.
@@ -168,6 +171,10 @@ public:
 	[[nodiscard]] QString hoveredLink() const { return this->mHoverLink.uri; }
 	[[nodiscard]] QRectF hoveredLinkRect() const;
 	[[nodiscard]] bool hoveredLinkOpenable() const;
+	[[nodiscard]] bool shellIntegration() const { return this->mShellIntegration; }
+	void setShellIntegration(bool v);
+	// The folder with the scripts for it, the same for every terminal.
+	static void setShellIntegrationDir(const QString& dir);
 	[[nodiscard]] QString programClipboard() const { return this->mProgramClipboard; }
 	void setProgramClipboard(const QString& v);
 	[[nodiscard]] QString keepOpen() const { return this->mKeepOpen; }
@@ -203,6 +210,12 @@ public:
 	Q_INVOKABLE void selectAll();
 	// History and screen to the clipboard and the middle-click selection, without marking anything.
 	Q_INVOKABLE void copyAll();
+	// The next three need the marks a shell sets around prompts and output (OSC 133).
+	// Scrolls to an older (-1) or newer (1) prompt; past the newest one to the end.
+	Q_INVOKABLE void jumpToPrompt(int direction);
+	// Whether a command that ended has output to copy.
+	Q_INVOKABLE bool hasLastOutput() const;
+	Q_INVOKABLE void copyLastOutput();
 	// Empties the history and the screen, keeping the prompt (see the definition).
 	Q_INVOKABLE void clearScreen();
 	// Start the program now instead of when the window first shows (see ensureStarted).
@@ -249,6 +262,7 @@ signals:
 	void linkClickChanged();
 	void mouseShiftCaptureChanged();
 	void keepOpenChanged();
+	void shellIntegrationChanged();
 	void programClipboardChanged();
 	// Text went to the clipboard (not the middle-click selection), from the user or the program.
 	void copied();
@@ -293,6 +307,7 @@ private:
 	// libghostty-vt callbacks
 	static void cbWritePty(GhosttyTerminal terminal, void* user, const uint8_t* data, size_t len);
 	static void cbBell(GhosttyTerminal terminal, void* user);
+	static void cbSemanticPrompt(GhosttyTerminal terminal, void* user, const GhosttyTerminalSemanticPrompt* event);
 	static void cbTitleChanged(GhosttyTerminal terminal, void* user);
 	static bool cbSize(GhosttyTerminal terminal, void* user, GhosttySizeReportSize* out);
 	static void cbClipboardWrite(GhosttyTerminal terminal, void* user, const GhosttyClipboardWrite* write);
@@ -352,6 +367,9 @@ private:
 	[[nodiscard]] QString formatSelection(const GhosttySelection& selection) const;
 	// History and screen up to the last line with text; false if there is nothing.
 	[[nodiscard]] bool allSelection(GhosttySelection* out) const;
+	// The output of the last command that ended and printed something.
+	[[nodiscard]] bool lastOutput(GhosttySelection* out) const;
+	void addShellIntegration(const QString& program, QStringList& args, QStringList& env) const;
 	void setPrimarySelectionText();
 	bool sendKey(QKeyEvent* event, GhosttyKeyAction action);
 	void sendKeyCode(GhosttyKey key, GhosttyMods mods);
@@ -561,6 +579,9 @@ private:
 
 	QString mLinkClick = QStringLiteral("ctrl");
 	QString mMouseShiftCapture = QStringLiteral("app");
+	bool mShellIntegration = true;
+	bool mPromptSeen = false; // the shell marks its prompts; with the terminal's lock
+	bool mCommandRunning = false; // as the shell reports it; with the terminal's lock
 	bool mZoomWheel = true;
 	bool mLinkUnderlineAll = true;
 	bool mAllLinksShown = false;

@@ -21,6 +21,13 @@ SettingsPage {
             keywords: I18n.tr("directory path home", "settings search keywords, space separated, add synonyms in your language")
             placeholderText: I18n.tr("Home folder", "placeholder, used while the start folder setting is empty")
         }
+
+        SwitchRow {
+            text: I18n.tr("Shell Integration", "setting name")
+            settingKey: "shellIntegration"
+            description: I18n.tr("Lets bash and zsh mark their commands, to jump between them and copy the last output. For new tabs", "setting description")
+            keywords: I18n.tr("prompt command output jump", "settings search keywords, space separated, add synonyms in your language")
+        }
     }
 
     SettingsCard {

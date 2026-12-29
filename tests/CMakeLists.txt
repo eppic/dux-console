@@ -12,6 +12,10 @@ console_test(tst_links)
 console_test(tst_commandline)
 console_test(tst_systemtheme)
 
+console_test(tst_shellintegration)
+target_compile_definitions(tst_shellintegration PRIVATE
+    DUX_CONSOLE_TEST_INTEGRATION="${CMAKE_SOURCE_DIR}/shell-integration")
+
 # Runs the real app.
 console_test(tst_update)
 add_dependencies(tst_update dconsole)
