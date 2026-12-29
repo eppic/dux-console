@@ -58,7 +58,7 @@ makepkg -si
 
 Take `dux-console-<version>.tar.gz` from the [releases](https://github.com/eppic/dux-console/releases) or clone the repository. GitHub's own "Source code" archives lack a submodule and do not build.
 
-You need a C++20 compiler, CMake 3.21 or newer, pkg-config, Qt 6 (Base and Declarative), dux-qt-runtime, libghostty-vt 1.1.0 or newer, libcanberra and the Wayland client library.
+You need a C++20 compiler, CMake 3.21 or newer, pkg-config, Qt 6 (Base and Declarative), dux-qt-runtime 0.4.90 or newer, libghostty-vt 1.1.0 or newer, libcanberra and the Wayland client library.
 
 ```sh
 git clone --recurse-submodules https://github.com/eppic/dux-console.git

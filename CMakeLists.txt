@@ -8,7 +8,7 @@ set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Network Qml Quick Test)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(DQR REQUIRED IMPORTED_TARGET dux-qt-runtime)
+pkg_check_modules(DQR REQUIRED IMPORTED_TARGET dux-qt-runtime>=0.4.90)
 
 # Where the QML UI lives. Overridable at runtime with DUX_CONSOLE_SHELL.
 set(DUX_CONSOLE_SHELL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/quickshell"
