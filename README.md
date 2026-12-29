@@ -1,10 +1,14 @@
-# Dux Console
+<h1><img src="data/icons/hicolor/scalable/apps/io.github.eppic.dux-console.svg" alt="" width="48" align="absmiddle"> Dux Console</h1>
 
 A minimal terminal emulator in the look of the Dux apps, for Linux and Wayland.
 
+<br>
+
 > **Unofficial:** this is an independent project. It is not made or endorsed by [Dux Labs](https://duxlabs.dev).
 >
-> **AI-generated:** a large part of the code was written with AI tools.
+> **AI-generated:** a majority of the code was written with AI tools.
+
+<br>
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="assets/screenshot-light.png">
@@ -34,17 +38,19 @@ Dux Console is developed and tested on Arch Linux with niri.
 
 ### Arch Linux
 
-Install [dux-console](https://aur.archlinux.org/packages/dux-console) from the AUR:
-
-```sh
-paru -S dux-console
-```
-
-Or build a package of the latest state:
+There is no AUR package yet. Build and install a package from the repository:
 
 ```sh
 git clone --recurse-submodules https://github.com/eppic/dux-console.git
 cd dux-console/packaging/arch
+makepkg -si
+```
+
+To update, run this in the same folder:
+
+```sh
+git restore PKGBUILD   # makepkg writes the version into it
+git pull --recurse-submodules
 makepkg -si
 ```
 
