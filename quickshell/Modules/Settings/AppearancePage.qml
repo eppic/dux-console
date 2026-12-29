@@ -27,7 +27,7 @@ SettingsPage {
         }
 
         ListRow {
-            visible: !DmsColors.fromDms
+            enabled: !DmsColors.fromDms
             text: I18n.tr("Preset", "setting name, a color palette")
             settingKey: "preset"
             options: StockTheme.presetNames().map(name => StockTheme.presetLabel(name))
@@ -35,7 +35,7 @@ SettingsPage {
         }
 
         SwitchRow {
-            visible: DmsColors.dark
+            enabled: DmsColors.dark
             text: I18n.tr("Always Black", "setting name")
             settingKey: "alwaysBlack"
             description: I18n.tr("Pure black background in the dark theme", "setting description")
