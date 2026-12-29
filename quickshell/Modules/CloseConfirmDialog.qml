@@ -44,6 +44,8 @@ DDialog {
         opened = false;
     }
 
+    anchors.fill: parent
+    z: 2000
     embedded: false
     opened: false
     // Enter acts on the focused button, which starts out as Cancel.

@@ -31,6 +31,8 @@ DDialog {
 
     title: I18n.tr("Rename Tab", "dialog title")
     supportingText: I18n.tr("Leave empty to show the title the shell sets.", "rename tab dialog hint")
+    anchors.fill: parent
+    z: 2000
     embedded: false
     opened: false
     onAccepted: submit()

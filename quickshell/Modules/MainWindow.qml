@@ -13,6 +13,7 @@ FloatingWindow {
 
     property int nextTabId: 1
     property int currentIndex: 0
+    readonly property int tabCount: tabs.count
 
     readonly property bool showTabs: AppSettings.tabBar === "always" || (AppSettings.tabBar === "multiple" && tabs.count > 1)
     // Repeater.itemAt() does not notify when a delegate appears, so this is kept by hand.
@@ -340,9 +341,13 @@ FloatingWindow {
 
     // Opens the settings, at a page if given; a window already open comes to the front.
     function openSettings(page) {
-        if (!settingsLoader.active)
-            settingsLoader.active = true;
-        settingsLoader.item.show(page);
+        settingsPart.withComponent(component => {
+            if (!settingsLoader.active) {
+                settingsLoader.component = component;
+                settingsLoader.active = true;
+            }
+            settingsLoader.item.show(page);
+        });
     }
 
     // Ends the app without asking again.
@@ -362,7 +367,7 @@ FloatingWindow {
         }
         // The question is moot once its tabs are gone (exit in the shell, a remote close).
         if (closeDialog.opened && !closePendingIds.some(id => indexOfTab(id) >= 0))
-            closeDialog.cancel();
+            closeDialog.item.cancel();
         selectTab(index < currentIndex ? currentIndex - 1 : Math.min(currentIndex, tabs.count - 1));
     }
 
@@ -398,7 +403,7 @@ FloatingWindow {
             return;
         }
         closePendingIds = ids;
-        closeDialog.show(kind, lines, then);
+        closeDialog.use(dialog => dialog.show(kind, lines, then));
     }
 
     function allTabIds() {
@@ -436,16 +441,16 @@ FloatingWindow {
     // Below its button at the right edge of the title row; without the button in the same corner.
     function toggleWindowMenu() {
         if (windowMenu.opened) {
-            windowMenu.close();
+            windowMenu.item.close();
             return;
         }
-        if (closeDialog.opened || renameDialog.opened || tabMenu.visible || terminalMenu.visible)
+        if (closeDialog.opened || renameDialog.opened || tabMenu.item?.visible || terminalMenu.item?.visible)
             return;
         const button = showTabs ? tabsMenuButton : plainMenuButton;
         const row = showTabs ? tabBand : plainHeader;
         const right = button.visible ? button.mapToItem(contentItem, button.width, 0).x : row.width - Style.spacingS;
         const bottom = button.visible ? button.mapToItem(contentItem, 0, button.height).y : row.height;
-        windowMenu.openAt(Math.max(Style.spacingS, right - windowMenu.width), bottom);
+        windowMenu.use(menu => menu.openAt(Math.max(Style.spacingS, right - menu.width), bottom));
     }
 
     function renameTab(index) {
@@ -453,13 +458,13 @@ FloatingWindow {
         if (!tab)
             return;
         const id = tab.tabId;
-        renameDialog.show(tab.customTitle, tab.title, name => {
+        renameDialog.use(dialog => dialog.show(tab.customTitle, tab.title, name => {
             const i = indexOfTab(id);
             if (i < 0)
                 return;
             tabs.setProperty(i, "customTitle", name);
             refreshTitle();
-        });
+        }));
     }
 
     function moveTab(from, to) {
@@ -582,9 +587,11 @@ FloatingWindow {
             onMoveRequested: (from, to) => window.moveTab(from, to)
             onContextMenuRequested: (index, item, at) => {
                 const point = item.mapToItem(window.contentItem, at.x, at.y);
-                tabMenu.tabIndex = index;
-                tabMenu.path = panes.itemAt(index)?.currentDirectory() ?? "";
-                tabMenu.openAt(point.x, point.y);
+                tabMenu.use(menu => {
+                    menu.tabIndex = index;
+                    menu.path = panes.itemAt(index)?.currentDirectory() ?? "";
+                    menu.openAt(point.x, point.y);
+                });
             }
         }
 
@@ -750,420 +757,84 @@ FloatingWindow {
                 onCopied: window.currentPane?.showCopied()
                 onZoomRequested: steps => window.zoomStep(steps)
                 onContextMenuRequested: (x, y) => {
-                    terminalMenu.link = linkAt(x, y);
-                    terminalMenu.linkOpenable = terminalMenu.link !== "" && canOpenLink(terminalMenu.link);
+                    const link = linkAt(x, y);
                     const point = mapToItem(window.contentItem, x, y);
-                    terminalMenu.openAt(point.x, point.y);
+                    terminalMenu.use(menu => {
+                        menu.link = link;
+                        menu.linkOpenable = link !== "" && canOpenLink(link);
+                        menu.openAt(point.x, point.y);
+                    });
                 }
             }
         }
     }
 
-    // ---- menus ------------------------------------------------------------
+    // ---- menus, dialogs, settings: loaded after the first frame -----------------
 
-    ConsoleMenu {
+    component Part: OnDemand {
+        parent: window.contentItem
+    }
+
+    Part {
         id: tabMenu
 
-        property int tabIndex: -1
-        // Read when the menu opens; the directory does not notify.
-        property string path: ""
-
-        parent: window.contentItem
-        onClosed: window.focusTerminal()
-
-        DMenuItem {
-            iconName: "add"
-            text: I18n.tr("New Tab", "tab menu item")
-            shortcutText: window.hint("newTab")
-            onClicked: {
-                tabMenu.close();
-                window.newTab();
-            }
-        }
-
-        DMenuItem {
-            iconName: "open_in_new"
-            text: I18n.tr("New Window", "tab menu item")
-            shortcutText: window.hint("newWindow")
-            onClicked: {
-                tabMenu.close();
-                window.newWindow();
-            }
-        }
-
-        DMenuItem {
-            iconName: "edit"
-            text: I18n.tr("Rename…", "tab menu item that names a tab by hand")
-            onClicked: {
-                const index = tabMenu.tabIndex;
-                tabMenu.close();
-                window.renameTab(index);
-            }
-        }
-
-        DMenuItem {
-            iconName: "content_copy"
-            text: I18n.tr("Copy Path", "tab menu item, copies the directory the tab's shell is in")
-            enabled: tabMenu.path !== ""
-            onClicked: {
-                const path = tabMenu.path;
-                tabMenu.close();
-                Quickshell.clipboardText = path;
-                window.currentPane?.showCopied();
-            }
-        }
-
-        DMenuDivider {}
-
-        DMenuItem {
-            iconName: "close"
-            text: I18n.tr("Close", "tab menu item")
-            shortcutText: window.hint("closeTab")
-            onClicked: {
-                const index = tabMenu.tabIndex;
-                tabMenu.close();
-                window.closeTab(index);
-            }
-        }
-
-        DMenuItem {
-            iconName: "tab_close"
-            text: I18n.tr("Close Others", "tab menu item")
-            enabled: tabs.count > 1
-            onClicked: {
-                const index = tabMenu.tabIndex;
-                tabMenu.close();
-                window.closeOthers(index);
-            }
-        }
-
-        DMenuItem {
-            iconName: "tab_close_right"
-            text: I18n.tr("Close to the Right", "tab menu item")
-            enabled: tabMenu.tabIndex >= 0 && tabMenu.tabIndex < tabs.count - 1
-            onClicked: {
-                const index = tabMenu.tabIndex;
-                tabMenu.close();
-                window.closeToTheRight(index);
-            }
-        }
+        source: Qt.resolvedUrl("TabMenu.qml")
+        properties: ({ "window": window })
     }
 
-    ConsoleMenu {
+    Part {
         id: terminalMenu
 
-        // Read when the menu opens; the selection does not notify.
-        property bool selection: false
-        // The link the menu was opened on, empty if none.
-        property string link: ""
-        property bool linkOpenable: false
-
-        parent: window.contentItem
-        onAboutToShow: selection = window.currentPane?.hasSelection() ?? false
-        onClosed: window.focusTerminal()
-
-        DMenuItem {
-            iconName: "open_in_new"
-            text: I18n.tr("Open Link", "terminal menu item, opens the link that was right-clicked")
-            visible: terminalMenu.link !== ""
-            enabled: terminalMenu.linkOpenable
-            onClicked: {
-                const link = terminalMenu.link;
-                terminalMenu.close();
-                window.currentPane?.openLink(link);
-            }
-        }
-
-        DMenuItem {
-            iconName: "link"
-            text: I18n.tr("Copy Link", "terminal menu item, copies the address of the link that was right-clicked")
-            visible: terminalMenu.link !== ""
-            onClicked: {
-                const link = terminalMenu.link;
-                terminalMenu.close();
-                Quickshell.clipboardText = link;
-                window.currentPane?.showCopied();
-            }
-        }
-
-        DMenuDivider {
-            visible: terminalMenu.link !== ""
-        }
-
-        DMenuItem {
-            iconName: "content_copy"
-            text: I18n.tr("Copy", "terminal menu item")
-            shortcutText: window.hint("copy")
-            enabled: terminalMenu.selection
-            onClicked: {
-                terminalMenu.close();
-                window.currentPane?.copySelection();
-            }
-        }
-
-        DMenuItem {
-            iconName: "content_paste"
-            text: I18n.tr("Paste", "terminal menu item")
-            shortcutText: window.hint("paste")
-            onClicked: {
-                terminalMenu.close();
-                window.currentPane?.pasteClipboard();
-            }
-        }
-
-        DMenuItem {
-            iconName: AppSettings.allAction === "select" ? "select_all" : "copy_all"
-            text: window.allActionLabel()
-            shortcutText: window.hint("allAction")
-            onClicked: {
-                terminalMenu.close();
-                window.allAction();
-            }
-        }
-
-        DMenuItem {
-            iconName: "search"
-            text: I18n.tr("Find…", "terminal menu item, opens the find bar")
-            shortcutText: window.hint("find")
-            enabled: !(window.currentPane?.altScreen ?? false)
-            onClicked: {
-                terminalMenu.close();
-                window.currentPane?.openFind();
-            }
-        }
-
-        DMenuDivider {}
-
-        DMenuItem {
-            iconName: "clear_all"
-            text: I18n.tr("Clear", "terminal menu item, empties the screen and the history")
-            shortcutText: window.hint("clearScreen")
-            enabled: !(window.currentPane?.altScreen ?? false)
-            onClicked: {
-                terminalMenu.close();
-                window.currentPane?.clearScreen();
-            }
-        }
-
-        DMenuItem {
-            iconName: "add"
-            text: I18n.tr("New Tab", "terminal menu item")
-            shortcutText: window.hint("newTab")
-            onClicked: {
-                terminalMenu.close();
-                window.newTab();
-            }
-        }
+        source: Qt.resolvedUrl("TerminalMenu.qml")
+        properties: ({ "window": window })
     }
 
-    // The three-dot menu.
-    ConsoleMenu {
+    Part {
         id: windowMenu
 
-        // Read when the menu opens; neither notifies.
-        property bool selection: false
-        property string path: ""
+        source: Qt.resolvedUrl("WindowMenu.qml")
+        properties: ({ "window": window })
+    }
 
-        parent: window.contentItem
-        onAboutToShow: {
-            selection = window.currentPane?.hasSelection() ?? false;
-            path = window.currentPane?.currentDirectory() ?? "";
-        }
-        onClosed: window.focusTerminal()
+    Part {
+        id: renameDialog
 
-        DMenuItem {
-            iconName: "add"
-            text: I18n.tr("New Tab", "window menu item")
-            shortcutText: window.hint("newTab")
-            onClicked: {
-                windowMenu.close();
-                window.newTab();
-            }
-        }
+        source: Qt.resolvedUrl("RenameTabDialog.qml")
+        onCreated: item => item.finished.connect(window.focusTerminal)
+    }
 
-        DMenuItem {
-            iconName: "open_in_new"
-            text: I18n.tr("New Window", "window menu item")
-            shortcutText: window.hint("newWindow")
-            onClicked: {
-                windowMenu.close();
-                window.newWindow();
-            }
-        }
+    Part {
+        id: closeDialog
 
-        DMenuItem {
-            iconName: "folder_open"
-            text: I18n.tr("Open in File Manager", "window menu item, shows the tab's directory")
-            shortcutText: window.hint("openFileManager")
-            enabled: windowMenu.path !== ""
-            onClicked: {
-                windowMenu.close();
-                window.currentPane?.openDirectory();
-            }
-        }
+        source: Qt.resolvedUrl("CloseConfirmDialog.qml")
+        onCreated: item => item.finished.connect(window.focusTerminal)
+    }
 
-        DMenuItem {
-            iconName: "link"
-            text: I18n.tr("Copy Path", "window menu item, copies the directory the tab's shell is in")
-            enabled: windowMenu.path !== ""
-            onClicked: {
-                windowMenu.close();
-                Quickshell.clipboardText = windowMenu.path;
-                window.currentPane?.showCopied();
-            }
-        }
+    Part {
+        id: settingsPart
 
-        DMenuDivider {}
-
-        DMenuItem {
-            iconName: "content_copy"
-            text: I18n.tr("Copy", "window menu item")
-            shortcutText: window.hint("copy")
-            enabled: windowMenu.selection
-            onClicked: {
-                windowMenu.close();
-                window.currentPane?.copySelection();
-            }
-        }
-
-        DMenuItem {
-            iconName: "content_paste"
-            text: I18n.tr("Paste", "window menu item")
-            shortcutText: window.hint("paste")
-            onClicked: {
-                windowMenu.close();
-                window.currentPane?.pasteClipboard();
-            }
-        }
-
-        DMenuItem {
-            iconName: AppSettings.allAction === "select" ? "select_all" : "copy_all"
-            text: window.allActionLabel()
-            shortcutText: window.hint("allAction")
-            onClicked: {
-                windowMenu.close();
-                window.allAction();
-            }
-        }
-
-        DMenuItem {
-            iconName: "search"
-            text: I18n.tr("Find…", "window menu item, opens the find bar")
-            shortcutText: window.hint("find")
-            enabled: !(window.currentPane?.altScreen ?? false)
-            onClicked: {
-                windowMenu.close();
-                window.currentPane?.openFind();
-            }
-        }
-
-        DMenuItem {
-            iconName: "clear_all"
-            text: I18n.tr("Clear", "window menu item, empties the screen and the history")
-            shortcutText: window.hint("clearScreen")
-            enabled: !(window.currentPane?.altScreen ?? false)
-            onClicked: {
-                windowMenu.close();
-                window.currentPane?.clearScreen();
-            }
-        }
-
-        DMenuDivider {}
-
-        // The menu stays open for these, to press them more than once.
-        DMenuItem {
-            iconName: "zoom_in"
-            text: I18n.tr("Zoom In", "window menu item")
-            shortcutText: window.hint("zoomIn")
-            onClicked: {
-                window.zoomStep(1);
-            }
-        }
-
-        DMenuItem {
-            iconName: "zoom_out"
-            text: I18n.tr("Zoom Out", "window menu item")
-            shortcutText: window.hint("zoomOut")
-            onClicked: {
-                window.zoomStep(-1);
-            }
-        }
-
-        DMenuItem {
-            iconName: "restart_alt"
-            text: I18n.tr("Reset Zoom", "window menu item")
-            shortcutText: window.hint("zoomReset")
-            onClicked: {
-                window.zoomTo(100, false);
-            }
-        }
-
-        DMenuDivider {}
-
-        DMenuItem {
-            iconName: "fullscreen"
-            text: I18n.tr("Full Screen", "window menu item")
-            shortcutText: window.hint("fullscreen")
-            checked: window.fullscreen
-            onClicked: {
-                windowMenu.close();
-                window.fullscreen = !window.fullscreen;
-            }
-        }
-
-        DMenuItem {
-            iconName: "settings"
-            text: I18n.tr("Settings", "window menu item")
-            shortcutText: window.hint("openSettings")
-            onClicked: {
-                windowMenu.close();
-                window.openSettings();
-            }
-        }
-
-        DMenuItem {
-            iconName: "keyboard"
-            text: I18n.tr("Keyboard Shortcuts", "window menu item")
-            shortcutText: window.hint("openShortcuts")
-            onClicked: {
-                windowMenu.close();
-                window.openSettings("shortcuts");
-            }
-        }
-
-        DMenuItem {
-            iconName: "close"
-            text: I18n.tr("Close Window", "window menu item")
-            shortcutText: window.hint("closeWindow")
-            onClicked: {
-                windowMenu.close();
-                window.closeWindow();
-            }
-        }
+        source: Qt.resolvedUrl("SettingsWindow.qml")
     }
 
     LazyLoader {
         id: settingsLoader
+    }
 
-        SettingsWindow {
-            onCloseRequested: settingsLoader.active = false
+    Connections {
+        target: settingsLoader.item
+        function onCloseRequested() {
+            settingsLoader.active = false;
         }
     }
 
-    RenameTabDialog {
-        id: renameDialog
-
-        anchors.fill: parent
-        z: 2000
-        onFinished: window.focusTerminal()
-    }
-
-    CloseConfirmDialog {
-        id: closeDialog
-
-        anchors.fill: parent
-        z: 2000
-        onFinished: window.focusTerminal()
+    // The first frame is drawn when the event loop gets here; the rest is for slower computers.
+    Timer {
+        interval: 100
+        running: true
+        onTriggered: {
+            for (const part of [terminalMenu, windowMenu, tabMenu, closeDialog, renameDialog, settingsPart])
+                part.preload();
+        }
     }
 
     // ---- shortcuts (from settings.json "keybinds") ---------------------------

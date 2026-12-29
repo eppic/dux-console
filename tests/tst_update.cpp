@@ -31,15 +31,10 @@ class TstUpdate: public QObject {
 		return ::rename(qPrintable(next.fileName()), qPrintable(path)) == 0;
 	}
 
-	// How often the program in the tab was started, after the files were replaced.
-	static int startsAfterUpdate(bool hotReload, int waitMs) {
-		QTemporaryDir dir;
-		const QString shell = dir.filePath("quickshell");
-		const QString starts = dir.filePath("starts");
-		if (!copyTree(DUX_CONSOLE_TEST_SHELL, shell)) return -1;
+	// Own settings and state, no screen.
+	static QProcessEnvironment environment(const QTemporaryDir& dir, const QString& shell, bool hotReload) {
 		for (const char* sub: {"config", "state", "cache", "runtime"}) QDir(dir.path()).mkdir(sub);
 		QFile::setPermissions(dir.filePath("runtime"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-
 		auto env = QProcessEnvironment::systemEnvironment();
 		env.insert("QT_QPA_PLATFORM", "offscreen");
 		env.insert("QT_QUICK_BACKEND", "software");
@@ -50,6 +45,41 @@ class TstUpdate: public QObject {
 		env.insert("DUX_CONSOLE_SHELL", shell);
 		env.remove("DUX_CONSOLE_ENABLE_HOTRELOAD");
 		if (hotReload) env.insert("DUX_CONSOLE_ENABLE_HOTRELOAD", "1");
+		return env;
+	}
+
+	// Whether the app complains about a menu, a dialog or the settings, which load after the window.
+	static int lateLoadFails(bool breakOne) {
+		QTemporaryDir dir;
+		const QString shell = dir.filePath("quickshell");
+		if (!copyTree(DUX_CONSOLE_TEST_SHELL, shell)) return -1;
+		if (breakOne) {
+			// The last one to be loaded.
+			QFile f(shell + "/Modules/SettingsWindow.qml");
+			if (!f.open(QIODevice::Append) || f.write("\n}\n") < 0) return -1;
+		}
+		QProcess app;
+		app.setProcessEnvironment(environment(dir, shell, false));
+		app.setProcessChannelMode(QProcess::MergedChannels);
+		app.start(DUX_CONSOLE_TEST_BINARY, {"-e", "sh", "-c", "exec sleep 60"});
+		QByteArray output;
+		const bool failed = QTest::qWaitFor([&] {
+			output += app.readAll();
+			return output.contains("Failed to load a part of the window");
+		}, breakOne ? 15000 : 3000);
+		const bool running = app.state() == QProcess::Running;
+		app.terminate();
+		if (!app.waitForFinished(5000)) { app.kill(); app.waitForFinished(); }
+		return running ? failed : -2;
+	}
+
+	// How often the program in the tab was started, after the files were replaced.
+	static int startsAfterUpdate(bool hotReload, int waitMs) {
+		QTemporaryDir dir;
+		const QString shell = dir.filePath("quickshell");
+		const QString starts = dir.filePath("starts");
+		if (!copyTree(DUX_CONSOLE_TEST_SHELL, shell)) return -1;
+		const auto env = environment(dir, shell, hotReload);
 
 		const auto count = [&starts] {
 			QFile f(starts);
@@ -73,6 +103,11 @@ class TstUpdate: public QObject {
 	}
 
 private slots:
+	void menusDialogsAndSettingsLoad() { QCOMPARE(lateLoadFails(false), 0); }
+
+	// Also proves that the test above would notice a broken file.
+	void aBrokenPartDoesNotStopTheTerminal() { QCOMPARE(lateLoadFails(true), 1); }
+
 	void programsSurviveAnUpdate() { QCOMPARE(startsAfterUpdate(false, 3000), 1); }
 
 	// Also proves that the test above would notice a reload.
