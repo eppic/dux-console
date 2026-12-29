@@ -18,3 +18,11 @@ add_dependencies(tst_update dconsole)
 target_compile_definitions(tst_update PRIVATE
     DUX_CONSOLE_TEST_BINARY="$<TARGET_FILE:dconsole>"
     DUX_CONSOLE_TEST_SHELL="${CMAKE_SOURCE_DIR}/quickshell")
+
+# The start script, with a program from the test in place of the app.
+set(DUX_CONSOLE_PROGRAM ${CMAKE_CURRENT_BINARY_DIR}/launcher/program)
+configure_file(${CMAKE_SOURCE_DIR}/src/dconsole.sh.in launcher/dconsole @ONLY
+    FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+console_test(tst_launcher)
+target_compile_definitions(tst_launcher PRIVATE
+    DUX_CONSOLE_TEST_LAUNCHER="${CMAKE_CURRENT_BINARY_DIR}/launcher/dconsole")

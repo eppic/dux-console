@@ -1,0 +1,26 @@
+#!/bin/sh
+# Starts Dux Console and sends a desktop notification when it fails: started from an icon or a
+# key, nobody would see the reason. It cannot do that itself, as a library that is missing after
+# a system update stops it before its first line runs.
+app='@DUX_CONSOLE_PROGRAM@'
+
+# These answer right away, and in a terminal the errors can be seen.
+case "$1" in ctl|-h|--help) exec "$app" "$@" ;; esac
+[ -t 2 ] && exec "$app" "$@"
+log=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/dux-console-log.XXXXXX") || exec "$app" "$@"
+
+"$app" "$@" >"$log" 2>&1
+code=$?
+cat "$log"
+
+case $code in
+    0|129|130|137|141|143) reason= ;; # closed, or ended from outside
+    13[0-9]) reason="It crashed (signal $((code - 128)))." ;;
+    # The last two lines, without colors
+    *) reason=$(sed 's/\x1b\[[0-9;]*m//g; s/^ *ERROR: *//; /^ *$/d' "$log" | tail -n 2)
+       reason=${reason:-Exit code $code} ;;
+esac
+rm -f "$log"
+[ -n "$reason" ] && notify-send -a "Dux Console" -i io.github.eppic.dux-console \
+    "Dux Console stopped with an error" "$reason"
+exit $code

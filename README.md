@@ -58,7 +58,7 @@ makepkg -si
 
 Take `dux-console-<version>.tar.gz` from the [releases](https://github.com/eppic/dux-console/releases) or clone the repository. GitHub's own "Source code" archives lack a submodule and do not build.
 
-You need a C++20 compiler, CMake 3.21 or newer, pkg-config, Qt 6 (Base and Declarative), dux-qt-runtime 0.4.90 or newer, libghostty-vt 1.1.0 or newer, libcanberra and the Wayland client library.
+You need a C++20 compiler, CMake 3.21 or newer, pkg-config, Qt 6 (Base and Declarative), dux-qt-runtime 0.4.90 or newer, libghostty-vt 1.1.0 or newer, libcanberra and the Wayland client library. `notify-send` (libnotify) shows a notification when the app fails to start.
 
 ```sh
 git clone --recurse-submodules https://github.com/eppic/dux-console.git
@@ -117,7 +117,7 @@ Press Ctrl+, to open the settings. Changes apply right away and are saved in `~/
 
 ## Troubleshooting
 
-**Dux Console does not start after a system update:** run `dconsole` in another terminal to see the reason. If a library is missing or the interface fails to load, update Dux Console or build the package again. Your settings are kept.
+**Dux Console does not start after a system update:** a notification shows the reason. You can also run `dconsole` in another terminal to see it. If a library is missing or the interface fails to load, update Dux Console or build the package again. Your settings are kept.
 
 ## Development
 

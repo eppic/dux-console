@@ -61,7 +61,11 @@ target_compile_definitions(dconsole PRIVATE
 target_link_libraries(dconsole PRIVATE dux-console-core PkgConfig::DQR)
 
 include(GNUInstallDirs)
-install(TARGETS dconsole RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+# The command is a script that reports a failed start; the program itself is next to it in lib.
+install(TARGETS dconsole RUNTIME DESTINATION ${CMAKE_INSTALL_LIBDIR}/dux-console)
+set(DUX_CONSOLE_PROGRAM ${CMAKE_INSTALL_FULL_LIBDIR}/dux-console/dconsole)
+configure_file(src/dconsole.sh.in launcher/dconsole @ONLY)
+install(PROGRAMS ${CMAKE_CURRENT_BINARY_DIR}/launcher/dconsole DESTINATION ${CMAKE_INSTALL_BINDIR})
 # The QML UI sits at <prefix>/share/dux-console/quickshell, where the binary looks for it.
 # quickshell/DCommon is a symlink into the submodule, so the real directory is installed instead.
 install(DIRECTORY quickshell/ DESTINATION ${CMAKE_INSTALL_DATADIR}/dux-console/quickshell

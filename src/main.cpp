@@ -86,15 +86,16 @@ int main(int argc, char** argv) {
 		return new SystemTheme();
 	});
 
-	// QML UI directory: $DUX_CONSOLE_SHELL, then the installed copy next to the binary
-	// (<prefix>/share/dux-console/quickshell), then the source tree this was built from.
+	// QML UI directory: $DUX_CONSOLE_SHELL, then the installed copy (the binary is in
+	// <prefix>/lib/dux-console, the UI in <prefix>/share/dux-console/quickshell), then the source
+	// tree this was built from.
 	std::string shellDir;
 	if (const char* env = std::getenv("DUX_CONSOLE_SHELL"); env && *env) {
 		shellDir = env;
 	} else {
 		std::error_code ec;
 		const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-		const auto installed = exe.parent_path().parent_path() / "share" / "dux-console" / "quickshell";
+		const auto installed = exe.parent_path().parent_path().parent_path() / "share" / "dux-console" / "quickshell";
 		if (!ec && std::filesystem::exists(installed / "shell.qml")) shellDir = installed.string();
 		else shellDir = DUX_CONSOLE_SHELL_DIR;
 	}
