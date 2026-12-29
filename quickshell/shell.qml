@@ -13,6 +13,9 @@ import qs.Services
 
 ShellRoot {
     Component.onCompleted: {
+        // A reload ends every program in the tabs, and a package update would trigger one.
+        const hotReload = Quickshell.env("DUX_CONSOLE_ENABLE_HOTRELOAD");
+        Quickshell.watchFiles = hotReload === "1" || hotReload === "true";
         Style.theme = DmsColors;
         Style.settings = AppSettings;
     }

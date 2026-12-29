@@ -115,7 +115,17 @@ To change them, open **Keyboard Shortcuts** in the ⋮ menu.
 
 Press Ctrl+, to open the settings. Changes apply right away and are saved in `~/.config/dux/console/settings.json`. You can also edit that file by hand; open windows pick up the changes.
 
+## Troubleshooting
+
+**Dux Console does not start after a system update:** run `dconsole` in another terminal to see the reason. If a library is missing or the interface fails to load, update Dux Console or build the package again. Your settings are kept.
+
 ## Development
+
+Reload the interface whenever one of its files changes. This ends the programs in all tabs:
+
+```sh
+DUX_CONSOLE_ENABLE_HOTRELOAD=1 ./build/dconsole
+```
 
 Run the tests after building:
 
