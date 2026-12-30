@@ -2,11 +2,15 @@
 
 #include <algorithm>
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
+#include <QDBusUnixFileDescriptor>
 #include <QDesktopServices>
+#include <QFile>
 #include <QFileInfo>
 #include <QMimeDatabase>
 #include <QUrl>
@@ -34,12 +38,15 @@ bool open(const QString& path) {
 }
 
 void reveal(const QString& path) {
-	auto call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("/org/freedesktop/FileManager1"),
-	    QStringLiteral("org.freedesktop.FileManager1"), QStringLiteral("ShowItems"));
-	call << QStringList {QUrl::fromLocalFile(path).toString(QUrl::FullyEncoded)} << QString();
+	// Opens the default file manager with the file selected.
+	const int fd = ::open(QFile::encodeName(path).constData(), O_PATH | O_CLOEXEC);
+	auto call = QDBusMessage::createMethodCall(QStringLiteral("org.freedesktop.portal.Desktop"), QStringLiteral("/org/freedesktop/portal/desktop"),
+	    QStringLiteral("org.freedesktop.portal.OpenURI"), QStringLiteral("OpenDirectory"));
+	call << QString() << QVariant::fromValue(QDBusUnixFileDescriptor(fd)) << QVariantMap(); // copies the descriptor
+	if (fd >= 0) ::close(fd);
 	auto* watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call));
 	QObject::connect(watcher, &QDBusPendingCallWatcher::finished, watcher, [watcher, path] {
-		if (QDBusPendingReply<>(*watcher).isError()) QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+		if (watcher->isError()) QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 		watcher->deleteLater();
 	});
 }

@@ -2,7 +2,8 @@
 
 #include <QString>
 
-// Opening files that are named in the terminal.
+// Opening files that are named in the terminal, through the desktop portal like everything else
+// (QDesktopServices uses it too).
 namespace localfile {
 
 // Whether opening the file could run it: programs, libraries, AppImages, Java archives and Windows
