@@ -42,6 +42,8 @@ add_library(dux-console-core STATIC
     src/launchoptions.hpp
     src/links.cpp
     src/links.hpp
+    src/notifier.cpp
+    src/notifier.hpp
     src/pty.cpp
     src/pty.hpp
     src/remotecontrol.cpp

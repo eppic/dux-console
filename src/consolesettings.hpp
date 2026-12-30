@@ -51,6 +51,8 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(bool zoomWheel READ zoomWheel NOTIFY changed)
 	Q_PROPERTY(bool zoomHint READ zoomHint NOTIFY changed)
 	Q_PROPERTY(QString bell READ bell NOTIFY changed)
+	Q_PROPERTY(bool commandNotify READ commandNotify NOTIFY changed)
+	Q_PROPERTY(int commandNotifyAfter READ commandNotifyAfter NOTIFY changed)
 	Q_PROPERTY(bool copyHint READ copyHint NOTIFY changed)
 	Q_PROPERTY(bool linkUnderlineAll READ linkUnderlineAll NOTIFY changed)
 	Q_PROPERTY(QString newTabPosition READ newTabPosition NOTIFY changed)
@@ -107,6 +109,8 @@ public:
 		bool zoomWheel = true; // Ctrl+wheel zooms
 		bool zoomHint = true;  // the zoom level shows for a moment after it changed
 		QString bell = QStringLiteral("visual"); // visual | sound | both | off: visual marks the tab and the window
+		bool commandNotify = true;  // a notification when a command nobody looks at ends
+		int commandNotifyAfter = 5; // only if it took this many seconds
 		bool copyHint = true;  // "Copied to clipboard" shows for a moment after copying
 		bool linkUnderlineAll = true; // every link on screen is underlined while the link keys are held
 		QString newTabPosition = QStringLiteral("next"); // next | end: where a new tab goes
@@ -162,6 +166,8 @@ public:
 	[[nodiscard]] bool zoomWheel() const { return this->mValues.zoomWheel; }
 	[[nodiscard]] bool zoomHint() const { return this->mValues.zoomHint; }
 	[[nodiscard]] QString bell() const { return this->mValues.bell; }
+	[[nodiscard]] bool commandNotify() const { return this->mValues.commandNotify; }
+	[[nodiscard]] int commandNotifyAfter() const { return this->mValues.commandNotifyAfter; }
 	[[nodiscard]] bool copyHint() const { return this->mValues.copyHint; }
 	[[nodiscard]] bool linkUnderlineAll() const { return this->mValues.linkUnderlineAll; }
 	[[nodiscard]] QString newTabPosition() const { return this->mValues.newTabPosition; }

@@ -46,6 +46,8 @@ Singleton {
     readonly property bool zoomWheel: config.zoomWheel
     readonly property bool zoomHint: config.zoomHint
     readonly property string bell: config.bell
+    readonly property bool commandNotify: config.commandNotify
+    readonly property int commandNotifyAfter: config.commandNotifyAfter
     readonly property bool copyHint: config.copyHint
     readonly property bool linkUnderlineAll: config.linkUnderlineAll
     readonly property string newTabPosition: config.newTabPosition

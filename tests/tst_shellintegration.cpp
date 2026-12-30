@@ -142,6 +142,36 @@ private slots:
 		QCOMPARE(t->scrollOffset(), 0);
 	}
 
+	void tellsWhenACommandEnds_data() { shells(); }
+	void tellsWhenACommandEnds() {
+		QFETCH(QString, shell);
+		const auto path = QStandardPaths::findExecutable(shell);
+		if (path.isEmpty()) QSKIP("not installed");
+		auto t = start({path});
+		QSignalSpy finished(t.get(), &TerminalItem::commandFinished);
+		QTRY_VERIFY_WITH_TIMEOUT(atPrompt(t.get()), 5000);
+		QCOMPARE(finished.count(), 0); // the start of the shell is no command
+
+		QVERIFY(run(t.get(), "sh -c 'sleep 0.6; exit 3'"));
+		QTRY_COMPARE(finished.count(), 1);
+		QCOMPARE(finished[0][0].toString(), QString("sh -c 'sleep 0.6; exit 3'"));
+		QCOMPARE(finished[0][1].toInt(), 3);
+		const auto seconds = finished[0][2].toReal();
+		QVERIFY2(seconds >= 0.5 && seconds < 4, qPrintable(QString::number(seconds)));
+
+		// Longer than a row.
+		const auto longer = "echo " + QString("wörd ").repeated(30) + "end";
+		QVERIFY(run(t.get(), longer));
+		QTRY_COMPARE(finished.count(), 2);
+		QCOMPARE(finished[1][0].toString(), longer);
+		QCOMPARE(finished[1][1].toInt(), 0);
+
+		// Enter at an empty prompt runs nothing.
+		t->sendText("\r");
+		QTest::qWait(300);
+		for (int i = 2; i < finished.count(); i++) QVERIFY(finished[i][2].toReal() < 0.3);
+	}
+
 	// The marks must not hide the exit code from the prompt, nor the user's files from the shell.
 	void leavesTheShellAsItIs_data() { shells(); }
 	void leavesTheShellAsItIs() {

@@ -438,6 +438,17 @@ private slots:
 		QVERIFY(!v.shellIntegration);
 	}
 
+	void commandNotifications() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.commandNotify);
+		QCOMPARE(v.commandNotifyAfter, 5);
+		QVERIFY(ConsoleSettings::parse(R"({"commandNotify": false, "commandNotifyAfter": 90})", v));
+		QVERIFY(!v.commandNotify);
+		QCOMPARE(v.commandNotifyAfter, 90);
+		QVERIFY(ConsoleSettings::parse(R"({"commandNotifyAfter": 0})", v));
+		QCOMPARE(v.commandNotifyAfter, 5);
+	}
+
 	void keepTabOpenModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.keepTabOpen, QString("error"));

@@ -1028,6 +1028,53 @@ void TerminalItem::cbSemanticPrompt(GhosttyTerminal /*terminal*/, void* user, co
 	const auto lock = self->lockTerminal();
 	if (event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START) self->mPromptSeen = true;
 	self->mCommandRunning = event->kind == GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START;
+
+	if (event->kind == GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START) {
+		// fish and zsh send the command line, for bash it is read from the screen.
+		self->mCommandLine = QString::fromUtf8(reinterpret_cast<const char*>(event->command.ptr), static_cast<qsizetype>(event->command.len)).simplified();
+		if (self->mCommandLine.isEmpty()) self->mCommandLine = self->submittedCommand();
+		self->mCommandTime.start();
+	} else if (event->kind == GHOSTTY_SEMANTIC_PROMPT_COMMAND_END && self->mCommandTime.isValid()) {
+		const auto seconds = static_cast<qreal>(self->mCommandTime.elapsed()) / 1000;
+		const int code = event->has_exit_code ? event->exit_code : -1;
+		self->mCommandTime.invalidate();
+		QMetaObject::invokeMethod(self, [self, command = self->mCommandLine, code, seconds] {
+			emit self->commandFinished(command, code, seconds);
+		}, Qt::QueuedConnection);
+	} else if (event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START && event->prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY) {
+		self->mCommandTime.invalidate(); // its end was never reported
+	}
+}
+
+QString TerminalItem::submittedCommand() const {
+	static constexpr int MaxRows = 50;
+	const auto lock = this->lockTerminal();
+	const int last = this->historyRows() + this->mRows - 1;
+	GhosttySelection selection {};
+	bool found = false;
+	for (int y = last; y >= 0 && y > last - this->mRows - MaxRows; y--) {
+		GhosttyGridRef ref {};
+		for (int x = this->mCols - 1; x >= 0; x--) {
+			if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, x, y), &ref) != GHOSTTY_SUCCESS) continue;
+			GhosttyCell cell = 0;
+			ghostty_grid_ref_cell(&ref, &cell);
+			bool text = false;
+			GhosttyCellSemanticContent content = GHOSTTY_CELL_SEMANTIC_OUTPUT;
+			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_TEXT, &text);
+			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &content);
+			if (!text || content != GHOSTTY_CELL_SEMANTIC_INPUT) continue;
+			if (!found) selection.end = ref;
+			selection.start = ref;
+			found = true;
+		}
+		GhosttyRow row = 0;
+		if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, 0, y), &ref) != GHOSTTY_SUCCESS) continue;
+		ghostty_grid_ref_row(&ref, &row);
+		GhosttyRowSemanticPrompt prompt = GHOSTTY_ROW_SEMANTIC_NONE;
+		ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &prompt);
+		if (prompt == GHOSTTY_ROW_SEMANTIC_PROMPT) break;
+	}
+	return found ? this->formatSelection(selection).simplified() : QString();
 }
 
 void TerminalItem::cbRenderHold(GhosttyTerminal /*terminal*/, void* user, bool held) {
@@ -1177,7 +1224,7 @@ QString TerminalItem::screenText() const {
 
 QString TerminalItem::formatSelection(const GhosttySelection& selection) const {
 	const auto lock = this->lockTerminal();
-	this->historyUsed();
+	if (QThread::currentThread() == this->thread()) this->historyUsed(); // starts a timer
 	if (ghostty_formatter_set(this->mFormatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection) != GHOSTTY_SUCCESS) return {};
 	uint8_t* buf = nullptr;
 	size_t len = 0;

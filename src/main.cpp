@@ -16,6 +16,7 @@
 #include "compositor.hpp"
 #include "consolesettings.hpp"
 #include "launchoptions.hpp"
+#include "notifier.hpp"
 #include "remotecontrol.hpp"
 #include "systemtheme.hpp"
 #include "terminalitem.hpp"
@@ -78,6 +79,9 @@ int main(int argc, char** argv) {
 	});
 	qmlRegisterSingletonType<Bell>("Dux.Console", 1, 0, "Bell", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new Bell();
+	});
+	qmlRegisterSingletonType<Notifier>("Dux.Console", 1, 0, "Notifier", [](QQmlEngine*, QJSEngine*) -> QObject* {
+		return new Notifier();
 	});
 	qmlRegisterSingletonType<Compositor>("Dux.Console", 1, 0, "Compositor", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new Compositor();

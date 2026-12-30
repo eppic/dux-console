@@ -52,6 +52,7 @@ FloatingWindow {
             return;
         tabs.setProperty(currentIndex, "bell", false);
         refreshBell();
+        Notifier.close(tabs.get(currentIndex).tabId);
     }
 
     // A name given by hand wins over the shell's title, which wins over the shell's folder.
@@ -263,8 +264,10 @@ FloatingWindow {
         if (tabs.count === 0)
             return;
         currentIndex = Math.max(0, Math.min(tabs.count - 1, index));
-        if (focused)
+        if (focused) {
             tabs.setProperty(currentIndex, "bell", false);
+            Notifier.close(tabs.get(currentIndex).tabId);
+        }
         refreshBell();
         if (!cycling) {
             tabCycle = null;
@@ -290,6 +293,29 @@ FloatingWindow {
         }
         if (mode === "sound" || mode === "both")
             Bell.play();
+    }
+
+    function durationText(seconds) {
+        const s = Math.floor(seconds);
+        if (s < 60)
+            return I18n.tr("%1 s", "duration in seconds").arg(s);
+        if (s < 3600)
+            return I18n.tr("%1 min %2 s", "duration in minutes and seconds").arg(Math.floor(s / 60)).arg(s % 60);
+        return I18n.tr("%1 h %2 min", "duration in hours and minutes").arg(Math.floor(s / 3600)).arg(Math.floor(s / 60) % 60);
+    }
+
+    // settings.json "commandNotify" and "commandNotifyAfter": a command that took a while ended in a
+    // tab that is not looked at. Marks the tab like the bell does and sends a notification.
+    function commandFinished(id, commandLine, exitCode, seconds) {
+        const index = indexOfTab(id);
+        if (!AppSettings.commandNotify || seconds < AppSettings.commandNotifyAfter || index < 0 || (index === currentIndex && focused))
+            return;
+        tabs.setProperty(index, "bell", true);
+        refreshBell();
+        Bell.alert();
+        const time = durationText(seconds);
+        const summary = exitCode > 0 ? I18n.tr("Command failed after %1 (code %2)", "notification title, a duration and an exit code").arg(time).arg(exitCode) : I18n.tr("Command finished after %1", "notification title, a duration").arg(time);
+        Notifier.show(id, summary, commandLine || tabTitle(index));
     }
 
     function noteRecent() {
@@ -360,6 +386,7 @@ FloatingWindow {
     function removeTab(index) {
         if (index < 0 || index >= tabs.count)
             return;
+        Notifier.close(tabs.get(index).tabId);
         tabs.remove(index);
         if (tabs.count === 0) {
             quit();
@@ -507,6 +534,16 @@ FloatingWindow {
         target: RemoteControl
         function onRequested(id, request) {
             RemoteControl.reply(id, window.handleRemote(request));
+        }
+    }
+
+    Connections {
+        target: Notifier
+        function onActivated(tabId, token) {
+            const index = window.indexOfTab(tabId);
+            if (index >= 0)
+                window.selectTab(index);
+            RemoteControl.activateWindow(token);
         }
     }
 
@@ -752,6 +789,7 @@ FloatingWindow {
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onControlReleased: window.endTabCycle()
                 onBell: window.ringBell(tabId)
+                onCommandFinished: (commandLine, exitCode, seconds) => window.commandFinished(tabId, commandLine, exitCode, seconds)
                 sharedZoom: window.zoom
                 // Shown in the tab on screen, also when a program in another one copied.
                 onCopied: window.currentPane?.showCopied()

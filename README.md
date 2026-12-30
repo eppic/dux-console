@@ -29,6 +29,7 @@ The terminal itself is [libghostty-vt](https://github.com/ghostty-org/ghostty), 
 - See-through background, with blur if the compositor supports it
 - Clickable links, and copying from programs over SSH (OSC 52)
 - Jump between commands and copy the output of the last one, in bash, zsh and fish
+- A notification when a long command ends while you look elsewhere
 - Tabs stay open when their program fails, with a button to restart it
 - A settings window for every option, including the keyboard shortcuts
 - Remote control from scripts

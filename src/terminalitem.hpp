@@ -282,6 +282,9 @@ signals:
 	void zoomRequested(int steps);
 	void exited(int exitCode);
 	void bell();
+	// A command typed at the shell's prompt ended after `seconds`, in a shell that marks its commands
+	// (OSC 133). The exit code is -1 if the shell did not tell it, `commandLine` may be empty.
+	void commandFinished(const QString& commandLine, int exitCode, qreal seconds);
 
 protected:
 	void componentComplete() override;
@@ -369,6 +372,8 @@ private:
 	[[nodiscard]] bool allSelection(GhosttySelection* out) const;
 	// The output of the last command that ended and printed something.
 	[[nodiscard]] bool lastOutput(GhosttySelection* out) const;
+	// What was typed at the newest prompt, as one line. Only right after it was submitted.
+	[[nodiscard]] QString submittedCommand() const;
 	void addShellIntegration(const QString& program, QStringList& args, QStringList& env) const;
 	void setPrimarySelectionText();
 	bool sendKey(QKeyEvent* event, GhosttyKeyAction action);
@@ -582,6 +587,8 @@ private:
 	bool mShellIntegration = true;
 	bool mPromptSeen = false; // the shell marks its prompts; with the terminal's lock
 	bool mCommandRunning = false; // as the shell reports it; with the terminal's lock
+	QElapsedTimer mCommandTime;   // since it started; invalid without one; with the terminal's lock
+	QString mCommandLine;         // what it is; with the terminal's lock
 	bool mZoomWheel = true;
 	bool mLinkUnderlineAll = true;
 	bool mAllLinksShown = false;

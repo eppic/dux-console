@@ -11,6 +11,7 @@ console_test(tst_remotecontrol)
 console_test(tst_links)
 console_test(tst_commandline)
 console_test(tst_systemtheme)
+console_test(tst_notifier)
 
 console_test(tst_shellintegration)
 target_compile_definitions(tst_shellintegration PRIVATE

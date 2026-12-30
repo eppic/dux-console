@@ -54,6 +54,28 @@ SettingsPage {
     }
 
     SettingsCard {
+        title: I18n.tr("Finished Commands", "settings section")
+
+        SwitchRow {
+            text: I18n.tr("Notify When Finished", "setting name")
+            settingKey: "commandNotify"
+            description: I18n.tr("When a long command ends in a tab you are not looking at. bash and zsh need Shell Integration", "setting description")
+            keywords: I18n.tr("notification command done build long running", "settings search keywords, space separated, add synonyms in your language")
+        }
+
+        InputRow {
+            title: I18n.tr("Notify After", "setting name")
+            settingKey: "commandNotifyAfter"
+            subtitle: I18n.tr("How long a command has to run at least", "setting description")
+            keywords: I18n.tr("notification finished command duration time", "settings search keywords, space separated, add synonyms in your language")
+            numeric: true
+            minimum: 1
+            maximum: 86400
+            unit: I18n.tr("seconds", "unit after a number field")
+        }
+    }
+
+    SettingsCard {
         title: I18n.tr("Programs", "settings section")
 
         ListRow {

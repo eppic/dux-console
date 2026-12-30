@@ -35,7 +35,10 @@ if [[ -o interactive ]]; then
 		fi
 	}
 	_dux_console_preexec() {
-		builtin print -n '\e]133;C\a'
+		# With the command, for notifications; byte by byte in percent encoding.
+		emulate -L zsh -o extendedglob -o nomultibyte
+		local MATCH MBEGIN MEND
+		builtin print -rn -- $'\e]133;C;cmdline_url='${1[1,500]//(#m)[^a-zA-Z0-9]/%${(l:2::0:)$(( [##16] #MATCH & 255 ))}}$'\a'
 	}
 	typeset -ga precmd_functions preexec_functions
 	precmd_functions+=(_dux_console_precmd)
