@@ -752,6 +752,24 @@ private slots:
 		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("61 0d 62"), 3000);
 	}
 
+	// ---- notifications of programs ----------------------------------------------
+
+	void programsAskForNotifications() {
+		auto t = make("printf '\\033]777;notify;Backup;Größe ok\\a'; sleep 0.3; printf '\\033]9;hello\\033\\\\'; sleep 3");
+		QSignalSpy requested(t.get(), &TerminalItem::notificationRequested);
+		QTRY_COMPARE_WITH_TIMEOUT(requested.count(), 2, 3000);
+		QCOMPARE(requested[0], (QVariantList {"Backup", "Größe ok"}));
+		QCOMPARE(requested[1], (QVariantList {"", "hello"}));
+	}
+
+	// Many at once: the UI gets few of them, but always the newest.
+	void aFloodOfNotificationsKeepsTheNewest() {
+		auto t = make("i=0; while [ $i -lt 2000 ]; do i=$((i+1)); printf '\\033]9;number %s\\a' $i; done; printf done; sleep 3");
+		QSignalSpy requested(t.get(), &TerminalItem::notificationRequested);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 5000);
+		QTRY_VERIFY(!requested.isEmpty() && requested.last()[1].toString() == "number 2000");
+	}
+
 	// ---- drag and drop --------------------------------------------------------
 
 	// Drags over a window with the terminal in it and drops there. Returns what the other program

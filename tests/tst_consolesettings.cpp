@@ -440,6 +440,9 @@ private slots:
 
 	void commandNotifications() {
 		ConsoleSettings::Values v;
+		QVERIFY(v.programNotify);
+		QVERIFY(ConsoleSettings::parse(R"({"programNotify": false})", v));
+		QVERIFY(!v.programNotify);
 		QVERIFY(v.commandNotify);
 		QCOMPARE(v.commandNotifyAfter, 5);
 		QVERIFY(ConsoleSettings::parse(R"({"commandNotify": false, "commandNotifyAfter": 90})", v));

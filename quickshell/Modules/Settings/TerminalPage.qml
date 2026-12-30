@@ -87,6 +87,13 @@ SettingsPage {
             optionValues: ["visual", "sound", "both", "off"]
         }
 
+        SwitchRow {
+            text: I18n.tr("Program Notifications", "setting name")
+            settingKey: "programNotify"
+            description: I18n.tr("Messages that programs send, also over SSH, from a tab you are not looking at", "setting description")
+            keywords: I18n.tr("notification message desktop osc", "settings search keywords, space separated, add synonyms in your language")
+        }
+
         ChoiceRow {
             text: I18n.tr("Keep Tab Open", "setting name")
             settingKey: "keepTabOpen"

@@ -1,10 +1,13 @@
 #include "notifier.hpp"
 
+#include <utility>
+
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDebug>
+#include <QTimer>
 #include <QVariantMap>
 
 namespace {
@@ -12,7 +15,16 @@ const auto Service = QStringLiteral("org.freedesktop.Notifications");
 const auto Path = QStringLiteral("/org/freedesktop/Notifications");
 const auto Interface = QStringLiteral("org.freedesktop.Notifications");
 const auto AppId = QStringLiteral("io.github.eppic.dux-console");
-constexpr int MaxBody = 200;
+constexpr int MaxSummary = 100;
+constexpr int MaxBody = 300;
+constexpr int MaxPerTab = 20;
+constexpr int PauseMs = 1000;
+
+// Without control characters but line breaks, and not longer than `max`.
+QString printable(QString text, int max) {
+	text.removeIf([](QChar c) { return c.category() == QChar::Other_Control && c != '\n'; });
+	return text.size() > max ? text.left(max - 1) + QChar(0x2026) : text;
+}
 } // namespace
 
 Notifier::Notifier(QObject* parent): QObject(parent) {
@@ -25,42 +37,88 @@ Notifier::Notifier(QObject* parent): QObject(parent) {
 
 // Nobody would answer a click any more.
 Notifier::~Notifier() {
-	for (const auto id: std::as_const(this->mShown)) closeId(id);
+	for (auto it = this->mShown.keyBegin(); it != this->mShown.keyEnd(); ++it) closeId(*it);
 }
 
-void Notifier::show(int tabId, const QString& summary, const QString& body) {
+void Notifier::showCommand(int tabId, const QString& summary, const QString& body) { this->send(tabId, {}, {summary, body}); }
+
+void Notifier::showProgram(int tabId, const QString& summary, const QString& body) {
+	const Text text {printable(summary, MaxSummary), printable(body, MaxBody)};
+	auto& flow = this->mFlows[tabId];
+	if (flow.pause) {
+		flow.waiting = text;
+		return;
+	}
+	flow.pause = new QTimer(this);
+	flow.pause->setInterval(PauseMs);
+	QObject::connect(flow.pause, &QTimer::timeout, this, [this, tabId] {
+		auto& flow = this->mFlows[tabId];
+		if (const auto next = std::exchange(flow.waiting, std::nullopt)) {
+			this->send(tabId, next->summary + '\n' + next->body, *next);
+			return;
+		}
+		flow.pause->deleteLater();
+		this->mFlows.remove(tabId);
+	});
+	flow.pause->start();
+	this->send(tabId, text.summary + '\n' + text.body, text);
+}
+
+void Notifier::send(int tabId, const QString& key, const Text& text) {
 	auto bus = QDBusConnection::sessionBus();
 	if (!bus.isConnected()) return;
-	auto text = body;
-	if (text.size() > MaxBody) text = text.left(MaxBody - 1) + QChar(0x2026);
+	const auto same = [&](const Entry& e) { return e.tabId == tabId && e.key == key; };
+	uint replaces = 0;
+	for (auto it = this->mShown.cbegin(); it != this->mShown.cend(); ++it) {
+		if (same(*it)) replaces = it.key();
+	}
+	this->mCalls.removeIf([&](const auto& it) { return same(it.value()); });
+	if (!replaces) this->dropOldest(tabId);
 
 	auto call = QDBusMessage::createMethodCall(Service, Path, Interface, QStringLiteral("Notify"));
 	const QVariantMap hints {{QStringLiteral("desktop-entry"), AppId}};
 	// The body is markup by the specification.
-	call << QStringLiteral("Console") << this->mShown.value(tabId, 0U) << AppId << summary << text.toHtmlEscaped()
+	call << QStringLiteral("Console") << replaces << AppId << printable(text.summary, MaxSummary) << printable(text.body, MaxBody).toHtmlEscaped()
 	     << QStringList {QStringLiteral("default"), QStringLiteral("Open")} << hints << -1;
 
-	const int number = this->mNextCall++;
-	this->mLatest[tabId] = number;
+	const Entry entry {tabId, key, this->mNextNumber++};
+	this->mCalls[entry.number] = entry;
 	auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
-	QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, tabId, number] {
+	QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, entry] {
 		watcher->deleteLater();
 		const QDBusPendingReply<uint> reply = *watcher;
-		const bool latest = this->mLatest.value(tabId) == number;
-		if (latest) this->mLatest.remove(tabId);
+		const bool wanted = this->mCalls.remove(entry.number);
 		if (!reply.isValid()) {
 			qWarning().noquote() << "Cannot show a notification:" << reply.error().message();
 			return;
 		}
-		// Closed or replaced before the server told its id.
-		if (!latest) closeId(reply.value());
-		else this->mShown[tabId] = reply.value();
+		if (wanted) this->mShown[reply.value()] = entry;
+		// Closed or replaced before the server told its id, unless a newer one took that over.
+		else if (!this->mShown.contains(reply.value())) closeId(reply.value());
 	});
 }
 
+void Notifier::dropOldest(int tabId) {
+	uint oldest = 0;
+	int count = 0;
+	for (auto it = this->mShown.cbegin(); it != this->mShown.cend(); ++it) {
+		if (it->tabId != tabId) continue;
+		count++;
+		if (!oldest || it->number < this->mShown[oldest].number) oldest = it.key();
+	}
+	if (count < MaxPerTab) return;
+	this->mShown.remove(oldest);
+	closeId(oldest);
+}
+
 void Notifier::close(int tabId) {
-	this->mLatest.remove(tabId);
-	if (const auto id = this->mShown.take(tabId)) closeId(id);
+	if (const auto flow = this->mFlows.find(tabId); flow != this->mFlows.end()) flow->waiting.reset();
+	this->mCalls.removeIf([&](const auto& it) { return it.value().tabId == tabId; });
+	this->mShown.removeIf([&](const auto& it) {
+		if (it.value().tabId != tabId) return false;
+		closeId(it.key());
+		return true;
+	});
 }
 
 void Notifier::closeId(uint id) {
@@ -71,16 +129,15 @@ void Notifier::closeId(uint id) {
 
 // The signals tell of every program's notifications.
 void Notifier::onActivationToken(uint id, const QString& token) {
-	if (this->mShown.key(id, -1) >= 0) this->mTokens[id] = token;
+	if (this->mShown.contains(id)) this->mTokens[id] = token;
 }
 
 void Notifier::onActionInvoked(uint id, const QString& /*action*/) {
-	const int tabId = this->mShown.key(id, -1);
-	if (tabId >= 0) emit this->activated(tabId, this->mTokens.take(id));
+	const auto it = this->mShown.constFind(id);
+	if (it != this->mShown.cend()) emit this->activated(it->tabId, this->mTokens.take(id));
 }
 
 void Notifier::onClosed(uint id, uint /*reason*/) {
 	this->mTokens.remove(id);
-	const int tabId = this->mShown.key(id, -1);
-	if (tabId >= 0) this->mShown.remove(tabId);
+	this->mShown.remove(id);
 }

@@ -260,6 +260,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_WRITE_PTY, callback(&TerminalItem::cbWritePty));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_BELL, callback(&TerminalItem::cbBell));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, callback(&TerminalItem::cbSemanticPrompt));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, callback(&TerminalItem::cbNotification));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callback(&TerminalItem::cbTitleChanged));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SIZE, callback(&TerminalItem::cbSize));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, callback(&TerminalItem::cbRenderHold));
@@ -1023,6 +1024,24 @@ bool TerminalItem::cbColorScheme(GhosttyTerminal /*terminal*/, void* user, Ghost
 	const auto lock = self->lockTerminal();
 	*out = self->mColorScheme;
 	return true;
+}
+
+void TerminalItem::cbNotification(GhosttyTerminal /*terminal*/, void* user, const GhosttyTerminalDesktopNotification* notification) {
+	auto* self = static_cast<TerminalItem*>(user);
+	const auto text = [](const GhosttyString& s) { return QString::fromUtf8(reinterpret_cast<const char*>(s.ptr), static_cast<qsizetype>(s.len)); };
+	const auto lock = self->lockTerminal();
+	auto& waiting = self->mNotifications;
+	if (waiting.size() == 2) waiting.pop_back();
+	waiting.emplace_back(text(notification->title), text(notification->body));
+	if (waiting.size() > 1) return; // the UI was told already
+	QMetaObject::invokeMethod(self, [self] {
+		std::vector<std::pair<QString, QString>> requests;
+		{
+			const auto lock = self->lockTerminal();
+			requests.swap(self->mNotifications);
+		}
+		for (const auto& [title, body]: requests) emit self->notificationRequested(title, body);
+	}, Qt::QueuedConnection);
 }
 
 void TerminalItem::cbSemanticPrompt(GhosttyTerminal /*terminal*/, void* user, const GhosttyTerminalSemanticPrompt* event) {

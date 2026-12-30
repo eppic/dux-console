@@ -51,6 +51,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(bool zoomWheel READ zoomWheel NOTIFY changed)
 	Q_PROPERTY(bool zoomHint READ zoomHint NOTIFY changed)
 	Q_PROPERTY(QString bell READ bell NOTIFY changed)
+	Q_PROPERTY(bool programNotify READ programNotify NOTIFY changed)
 	Q_PROPERTY(bool commandNotify READ commandNotify NOTIFY changed)
 	Q_PROPERTY(int commandNotifyAfter READ commandNotifyAfter NOTIFY changed)
 	Q_PROPERTY(bool copyHint READ copyHint NOTIFY changed)
@@ -109,6 +110,7 @@ public:
 		bool zoomWheel = true; // Ctrl+wheel zooms
 		bool zoomHint = true;  // the zoom level shows for a moment after it changed
 		QString bell = QStringLiteral("visual"); // visual | sound | both | off: visual marks the tab and the window
+		bool programNotify = true;  // notifications that programs ask for (OSC 9, OSC 777)
 		bool commandNotify = true;  // a notification when a command nobody looks at ends
 		int commandNotifyAfter = 5; // only if it took this many seconds
 		bool copyHint = true;  // "Copied to clipboard" shows for a moment after copying
@@ -166,6 +168,7 @@ public:
 	[[nodiscard]] bool zoomWheel() const { return this->mValues.zoomWheel; }
 	[[nodiscard]] bool zoomHint() const { return this->mValues.zoomHint; }
 	[[nodiscard]] QString bell() const { return this->mValues.bell; }
+	[[nodiscard]] bool programNotify() const { return this->mValues.programNotify; }
 	[[nodiscard]] bool commandNotify() const { return this->mValues.commandNotify; }
 	[[nodiscard]] int commandNotifyAfter() const { return this->mValues.commandNotifyAfter; }
 	[[nodiscard]] bool copyHint() const { return this->mValues.copyHint; }

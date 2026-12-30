@@ -295,6 +295,17 @@ FloatingWindow {
             Bell.play();
     }
 
+    // Marks a tab that is not looked at like the bell does. False if it is looked at or gone.
+    function markUnseen(id) {
+        const index = indexOfTab(id);
+        if (index < 0 || (index === currentIndex && focused))
+            return false;
+        tabs.setProperty(index, "bell", true);
+        refreshBell();
+        Bell.alert();
+        return true;
+    }
+
     function durationText(seconds) {
         const s = Math.floor(seconds);
         if (s < 60)
@@ -307,15 +318,17 @@ FloatingWindow {
     // settings.json "commandNotify" and "commandNotifyAfter": a command that took a while ended in a
     // tab that is not looked at. Marks the tab like the bell does and sends a notification.
     function commandFinished(id, commandLine, exitCode, seconds) {
-        const index = indexOfTab(id);
-        if (!AppSettings.commandNotify || seconds < AppSettings.commandNotifyAfter || index < 0 || (index === currentIndex && focused))
+        if (!AppSettings.commandNotify || seconds < AppSettings.commandNotifyAfter || !markUnseen(id))
             return;
-        tabs.setProperty(index, "bell", true);
-        refreshBell();
-        Bell.alert();
         const time = durationText(seconds);
         const summary = exitCode > 0 ? I18n.tr("Command failed after %1 (code %2)", "notification title, a duration and an exit code").arg(time).arg(exitCode) : I18n.tr("Command finished after %1", "notification title, a duration").arg(time);
-        Notifier.show(id, summary, commandLine || tabTitle(index));
+        Notifier.showCommand(id, summary, commandLine || tabTitle(indexOfTab(id)));
+    }
+
+    // settings.json "programNotify": a program asked for a notification (OSC 9, OSC 777).
+    function programNotification(id, title, body) {
+        if (AppSettings.programNotify && markUnseen(id))
+            Notifier.showProgram(id, title || tabTitle(indexOfTab(id)) || "Console", body);
     }
 
     function noteRecent() {
@@ -789,6 +802,7 @@ FloatingWindow {
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onControlReleased: window.endTabCycle()
                 onBell: window.ringBell(tabId)
+                onNotificationRequested: (title, body) => window.programNotification(tabId, title, body)
                 onCommandFinished: (commandLine, exitCode, seconds) => window.commandFinished(tabId, commandLine, exitCode, seconds)
                 sharedZoom: window.zoom
                 // Shown in the tab on screen, also when a program in another one copied.

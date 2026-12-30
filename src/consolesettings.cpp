@@ -207,6 +207,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.flag("zoomWheel", v.zoomWheel);
 	r.flag("zoomHint", v.zoomHint);
 	r.choice("bell", {"visual", "sound", "both", "off"}, v.bell);
+	r.flag("programNotify", v.programNotify);
 	r.flag("commandNotify", v.commandNotify);
 	r.number("commandNotifyAfter", 1, 86400, v.commandNotifyAfter);
 	r.flag("copyHint", v.copyHint);
@@ -326,6 +327,7 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"zoomWheel", v.zoomWheel},
 	    {"zoomHint", v.zoomHint},
 	    {"bell", v.bell},
+	    {"programNotify", v.programNotify},
 	    {"commandNotify", v.commandNotify},
 	    {"commandNotifyAfter", v.commandNotifyAfter},
 	    {"copyHint", v.copyHint},

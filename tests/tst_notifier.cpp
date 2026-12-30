@@ -67,7 +67,7 @@ private slots:
 	void aClickNamesTheTab() {
 		Notifier notifier;
 		QSignalSpy activated(&notifier, &Notifier::activated);
-		notifier.show(3, "Done", "a < b && c");
+		notifier.showCommand(3, "Done", "a < b && c");
 		QTRY_COMPARE(this->mServer.shown, QStringList {"0|Done|a &lt; b &amp;&amp; c"});
 		QTest::qWait(100); // the answer with the id
 
@@ -81,11 +81,11 @@ private slots:
 
 	void oneNotificationPerTab() {
 		Notifier notifier;
-		notifier.show(1, "first", "");
+		notifier.showCommand(1, "first", "");
 		QTRY_COMPARE(this->mServer.shown.size(), 1);
 		QTest::qWait(100);
-		notifier.show(1, "second", "");
-		notifier.show(2, "other", "");
+		notifier.showCommand(1, "second", "");
+		notifier.showCommand(2, "other", "");
 		QTRY_COMPARE(this->mServer.shown.size(), 3);
 		QCOMPARE(this->mServer.shown[1], QString("7|second|"));
 		QCOMPARE(this->mServer.shown[2], QString("0|other|"));
@@ -96,10 +96,47 @@ private slots:
 		QTRY_COMPARE(this->mServer.closed, QList<uint> {7});
 	}
 
+	void programsGetOnePerSecond() {
+		Notifier notifier;
+		notifier.showCommand(1, "command", "");
+		for (int i = 1; i <= 50; i++) notifier.showProgram(1, "step", QString::number(i));
+		notifier.showProgram(2, "other tab", "");
+		QTRY_COMPARE(this->mServer.shown, (QStringList {"0|command|", "0|step|1", "0|other tab|"}));
+		QTRY_COMPARE(this->mServer.shown.size(), 4); // nothing is replaced, and the newest one comes
+		QCOMPARE(this->mServer.shown[3], QString("0|step|50"));
+
+		notifier.showProgram(1, "too fast", "");
+		notifier.close(1); // all of the tab, and the one that waits never comes
+		QTRY_COMPARE(this->mServer.closed.size(), 3);
+		QTest::qWait(1200);
+		QCOMPARE(this->mServer.shown.size(), 4);
+
+		// The same text again, while it is still shown, takes its place.
+		notifier.showProgram(1, "a\x1b\x07 b", "");
+		QTRY_COMPARE(this->mServer.shown.size(), 5);
+		QCOMPARE(this->mServer.shown[4], QString("0|a b|"));
+		notifier.showProgram(1, "a b", "");
+		QTRY_COMPARE(this->mServer.shown.size(), 6);
+		QVERIFY(!this->mServer.shown[5].startsWith("0|"));
+	}
+
+	// Replaced twice before the server answered: the one that stays is not closed.
+	void quickReplacementsStay() {
+		Notifier notifier;
+		notifier.showCommand(1, "first", "");
+		QTRY_COMPARE(this->mServer.shown.size(), 1);
+		QTest::qWait(100);
+		notifier.showCommand(1, "second", "");
+		notifier.showCommand(1, "third", "");
+		QTRY_COMPARE(this->mServer.shown.size(), 3);
+		QTest::qWait(100);
+		QVERIFY(this->mServer.closed.isEmpty());
+	}
+
 	// Looked at before the server answered.
 	void closedRightAway() {
 		Notifier notifier;
-		notifier.show(1, "first", "");
+		notifier.showCommand(1, "first", "");
 		notifier.close(1);
 		QTRY_COMPARE(this->mServer.closed, QList<uint> {7});
 	}
@@ -107,7 +144,7 @@ private slots:
 	void goesWithTheApp() {
 		{
 			Notifier notifier;
-			notifier.show(1, "first", "");
+			notifier.showCommand(1, "first", "");
 			QTRY_COMPARE(this->mServer.shown.size(), 1);
 			QTest::qWait(100);
 		}

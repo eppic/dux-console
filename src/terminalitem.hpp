@@ -285,6 +285,8 @@ signals:
 	// A command typed at the shell's prompt ended after `seconds`, in a shell that marks its commands
 	// (OSC 133). The exit code is -1 if the shell did not tell it, `commandLine` may be empty.
 	void commandFinished(const QString& commandLine, int exitCode, qreal seconds);
+	// The program asks for a desktop notification (OSC 9, OSC 777). The title may be empty.
+	void notificationRequested(const QString& title, const QString& body);
 
 protected:
 	void componentComplete() override;
@@ -313,6 +315,7 @@ private:
 	// libghostty-vt callbacks
 	static void cbWritePty(GhosttyTerminal terminal, void* user, const uint8_t* data, size_t len);
 	static void cbBell(GhosttyTerminal terminal, void* user);
+	static void cbNotification(GhosttyTerminal terminal, void* user, const GhosttyTerminalDesktopNotification* notification);
 	static void cbSemanticPrompt(GhosttyTerminal terminal, void* user, const GhosttyTerminalSemanticPrompt* event);
 	static void cbTitleChanged(GhosttyTerminal terminal, void* user);
 	static bool cbSize(GhosttyTerminal terminal, void* user, GhosttySizeReportSize* out);
@@ -595,6 +598,9 @@ private:
 	bool mCommandRunning = false; // as the shell reports it; with the terminal's lock
 	QElapsedTimer mCommandTime;   // since it started; invalid without one; with the terminal's lock
 	QString mCommandLine;         // what it is; with the terminal's lock
+	// Title and body of what is not handed to the UI yet: the first and the newest one, however
+	// many a program sends; with the terminal's lock.
+	std::vector<std::pair<QString, QString>> mNotifications;
 	bool mZoomWheel = true;
 	bool mLinkUnderlineAll = true;
 	bool mAllLinksShown = false;

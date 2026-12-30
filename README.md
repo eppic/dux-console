@@ -30,7 +30,7 @@ The terminal itself is [libghostty-vt](https://github.com/ghostty-org/ghostty), 
 - Drop text, files and links into the terminal
 - Clickable links, and copying from programs over SSH (OSC 52)
 - Jump between commands and copy the output of the last one, in bash, zsh and fish
-- A notification when a long command ends while you look elsewhere
+- A notification when a long command ends while you look elsewhere, and those that programs send (OSC 9, OSC 777), also over SSH
 - Tabs stay open when their program fails, with a button to restart it
 - A settings window for every option, including the keyboard shortcuts
 - Remote control from scripts
