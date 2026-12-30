@@ -1,5 +1,9 @@
 #include "commandline.hpp"
 
+#include <algorithm>
+
+#include <QRegularExpression>
+
 std::optional<QStringList> splitCommandLine(const QString& command) {
 	QStringList words;
 	QString word;
@@ -47,4 +51,14 @@ std::optional<QStringList> splitCommandLine(const QString& command) {
 	if (quote != Quote::None) return std::nullopt;
 	if (inWord) words << word;
 	return words;
+}
+
+QString quoteForShell(const QString& word) {
+	static const auto Plain = QStringLiteral("/._-+,:@");
+	const bool plain = !word.isEmpty() && std::ranges::all_of(word, [](QChar c) { return c.isLetterOrNumber() || Plain.contains(c); });
+	if (plain) return word;
+	auto out = word;
+	// Written outside the quotes: fish knows a backslash inside of them, the others do not.
+	out.replace(QRegularExpression(QStringLiteral(R"((['\\]))")), QStringLiteral(R"('\\1')"));
+	return QLatin1Char('\'') + out + QLatin1Char('\'');
 }

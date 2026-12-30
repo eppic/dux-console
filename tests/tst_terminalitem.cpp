@@ -3,6 +3,7 @@
 #include <QGuiApplication>
 #include <QImage>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QQuickWindow>
@@ -749,6 +750,61 @@ private slots:
 		QGuiApplication::clipboard()->setText("a\nb");
 		t->pasteClipboard();
 		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("61 0d 62"), 3000);
+	}
+
+	// ---- drag and drop --------------------------------------------------------
+
+	// Drags over a window with the terminal in it and drops there. Returns what the other program
+	// is told: the action, or IgnoreAction if it was refused.
+	static Qt::DropAction drop(TerminalItem* t, const QMimeData& data, Qt::DropActions actions) {
+		QQuickWindow window;
+		window.resize(800, 200);
+		t->setParentItem(window.contentItem());
+		QDragEnterEvent enter(QPointF(20, 20), actions, &data, Qt::LeftButton, Qt::NoModifier);
+		QCoreApplication::sendEvent(&window, &enter);
+		auto result = Qt::IgnoreAction;
+		if (enter.isAccepted()) {
+			QDropEvent event(QPointF(20, 20), actions, &data, Qt::LeftButton, Qt::NoModifier);
+			QCoreApplication::sendEvent(&window, &event);
+			if (event.isAccepted()) result = event.dropAction();
+		}
+		t->setParentItem(nullptr);
+		return result;
+	}
+
+	void droppedThingsArePasted_data() {
+		QTest::addColumn<QString>("text");
+		QTest::addColumn<QList<QUrl>>("urls");
+		QTest::addColumn<QString>("typed");
+		QTest::newRow("text") << "SUPER" << QList<QUrl> {} << "SUPER";
+		QTest::newRow("files") << "ignored" << QList<QUrl> {QUrl::fromLocalFile("/tmp/a b"), QUrl::fromLocalFile("/tmp/c")} << "'/tmp/a b' /tmp/c";
+		QTest::newRow("link") << "ignored" << QList<QUrl> {QUrl("https://example.org/a%20b?c=d")} << "https://example.org/a%20b?c=d";
+	}
+	void droppedThingsArePasted() {
+		QFETCH(QString, text);
+		QFETCH(QList<QUrl>, urls);
+		QFETCH(QString, typed);
+		auto t = make("stty -echo; printf ready; read -r line; printf '<%s>' \"$line\"; sleep 3", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QMimeData data;
+		data.setText(text);
+		if (!urls.isEmpty()) data.setUrls(urls);
+		// An editor offers to move its text: it must not lose it.
+		QCOMPARE(drop(t.get(), data, Qt::CopyAction | Qt::MoveAction), Qt::CopyAction);
+		QTest::qWait(100);
+		QVERIFY(!t->screenText().contains("<")); // no Enter came with it
+		t->sendText("\r");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("<" + typed + ">"), 3000);
+	}
+
+	void dropsThatDoNotFitAreRefused() {
+		auto t = make("sleep 3", 800, 200);
+		QMimeData text;
+		text.setText("x");
+		QCOMPARE(drop(t.get(), text, Qt::MoveAction), Qt::IgnoreAction);
+		QMimeData other;
+		other.setData("application/x-color", "123");
+		QCOMPARE(drop(t.get(), other, Qt::CopyAction), Qt::IgnoreAction);
 	}
 
 	// ---- screen and history ---------------------------------------------------

@@ -16,6 +16,7 @@
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
@@ -249,6 +250,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->setActiveFocusOnTab(true);
 	this->setFlag(ItemIsFocusScope, false);
 	this->setFlag(ItemAcceptsInputMethod, false);
+	this->setFlag(ItemAcceptsDrops, true);
 	this->setRenderTarget(QQuickPaintedItem::FramebufferObject);
 	this->setCursor(QCursor(this->mPointerShape));
 	QObject::connect(this, &TerminalItem::linkUnderlineAllChanged, this, &TerminalItem::updateHoveredLink);
@@ -1471,6 +1473,31 @@ void TerminalItem::pasteText(QString text) {
 
 void TerminalItem::pasteClipboard() {
 	this->pasteText(QGuiApplication::clipboard()->text());
+}
+
+// ---- drag and drop ------------------------------------------------------------
+
+bool TerminalItem::acceptDrag(QDropEvent* event) const {
+	const auto* data = event->mimeData();
+	const bool fits = this->mPty.running() && (event->possibleActions() & Qt::CopyAction) && (data->hasUrls() || data->hasText());
+	if (fits) event->setDropAction(Qt::CopyAction);
+	event->setAccepted(fits);
+	return fits;
+}
+
+void TerminalItem::dragEnterEvent(QDragEnterEvent* event) { this->acceptDrag(event); }
+
+void TerminalItem::dragMoveEvent(QDragMoveEvent* event) { this->acceptDrag(event); }
+
+// Goes in like a paste, at the cursor: files as their paths, links as their address.
+void TerminalItem::dropEvent(QDropEvent* event) {
+	if (!this->acceptDrag(event)) return;
+	QStringList words;
+	for (const auto& url: event->mimeData()->urls()) {
+		words << (url.isLocalFile() ? quoteForShell(url.toLocalFile()) : QString::fromUtf8(url.toEncoded()));
+	}
+	this->pasteText(words.isEmpty() ? event->mimeData()->text() : words.join(' '));
+	this->forceActiveFocus(Qt::OtherFocusReason);
 }
 
 // ---- painting ---------------------------------------------------------------

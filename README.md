@@ -27,6 +27,7 @@ The terminal itself is [libghostty-vt](https://github.com/ghostty-org/ghostty), 
 - Search through the whole history, with regular expressions
 - Colors from DankMaterialShell, or ten presets if you do not use it; light and dark
 - See-through background, with blur if the compositor supports it
+- Drop text, files and links into the terminal
 - Clickable links, and copying from programs over SSH (OSC 52)
 - Jump between commands and copy the output of the last one, in bash, zsh and fish
 - A notification when a long command ends while you look elsewhere

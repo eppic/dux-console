@@ -303,6 +303,9 @@ protected:
 	void hoverMoveEvent(QHoverEvent* event) override;
 	void hoverLeaveEvent(QHoverEvent* event) override;
 	void wheelEvent(QWheelEvent* event) override;
+	void dragEnterEvent(QDragEnterEvent* event) override;
+	void dragMoveEvent(QDragMoveEvent* event) override;
+	void dropEvent(QDropEvent* event) override;
 
 private:
 	[[nodiscard]] bool runsShell() const;
@@ -381,6 +384,9 @@ private:
 	bool forwardMouse(QMouseEvent* event, GhosttyMouseAction action);
 	void sendMouse(GhosttyMouseAction action, GhosttyMouseButton button, const QPointF& pos, Qt::KeyboardModifiers mods);
 	void pasteText(QString text);
+	// Whether something dragged over the terminal can be dropped here. Only ever as a copy: a move
+	// would make the other program delete its text or file.
+	bool acceptDrag(QDropEvent* event) const;
 	// Selecting with the mouse: ghostty's gesture counts clicks (cell, word, line), follows drags
 	// and asks to scroll when the pointer leaves the view.
 	void startSelection(const QPointF& pos);

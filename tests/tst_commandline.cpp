@@ -1,3 +1,6 @@
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include "commandline.hpp"
@@ -41,6 +44,37 @@ private slots:
 
 	void expandsNothing() {
 		QCOMPARE(split("echo $HOME ~ *"), (QStringList {"echo", "$HOME", "~", "*"}));
+	}
+
+	void quotesOnlyWhatNeedsIt() {
+		QCOMPARE(quoteForShell("/home/me/Größe_1.txt"), QString("/home/me/Größe_1.txt"));
+		QCOMPARE(quoteForShell("/tmp/a b"), QString("'/tmp/a b'"));
+		QCOMPARE(quoteForShell(""), QString("''"));
+	}
+
+	// Every shell has to read the word back as it was.
+	void quotedWordsSurviveShells_data() {
+		QTest::addColumn<QString>("shell");
+		for (const char* s: {"sh", "bash", "zsh", "fish"}) QTest::newRow(s) << QString(s);
+	}
+	void quotedWordsSurviveShells() {
+		QFETCH(QString, shell);
+		const auto path = QStandardPaths::findExecutable(shell);
+		if (path.isEmpty()) QSKIP("not installed");
+		// Without the user's own files, which may do anything.
+		const QTemporaryDir home;
+		auto environment = QProcessEnvironment::systemEnvironment();
+		environment.insert("HOME", home.path());
+		environment.remove("XDG_CONFIG_HOME");
+		environment.remove("ZDOTDIR");
+		for (const QString word: {"a b", "it's", "'", "back\\slash", "end\\", "\\'", "$HOME `id` $(id)", "*?[x]{a,b}", "#x ~ ! & ; | < >", "two\nlines", "100%", "\"q\"", "-x"}) {
+			QProcess process;
+			process.setProcessEnvironment(environment);
+			process.setStandardInputFile(QProcess::nullDevice());
+			process.start(path, {"-c", "printf '<%s>' " + quoteForShell(word)});
+			QVERIFY(process.waitForFinished(5000));
+			QCOMPARE(QString::fromUtf8(process.readAllStandardOutput()), "<" + word + ">");
+		}
 	}
 
 	void refusesUnclosedQuotes() {
