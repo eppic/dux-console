@@ -159,7 +159,9 @@ private slots:
 		const auto seconds = finished[0][2].toReal();
 		QVERIFY2(seconds >= 0.5 && seconds < 4, qPrintable(QString::number(seconds)));
 
-		// Longer than a row.
+		// Longer than a row, and at a prompt that was drawn again for a new window size.
+		t->setSize({560, 200});
+		QTest::qWait(300);
 		const auto longer = "echo " + QString("wörd ").repeated(30) + "end";
 		QVERIFY(run(t.get(), longer));
 		QTRY_COMPARE(finished.count(), 2);

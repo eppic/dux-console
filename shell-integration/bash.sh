@@ -18,7 +18,13 @@ if [[ $- == *i* && $PS1 != *'133;A'* ]] && ((BASH_VERSINFO[0] * 100 + BASH_VERSI
 	# bash redraws only the last one after a resize.
 	__dux_console_prompt() {
 		local status=$?
-		[[ $PS1 == *'133;A'* ]] || PS1='\[\e]133;A;redraw=last\a\]'$PS1'\[\e]133;B\a\]'
+		if [[ $PS1 != *'133;A'* ]]; then
+			# Its last line says for itself that it is prompt, or it would count as typed text then.
+			local last=${PS1##*$'\n'}
+			last=${last##*'\n'}
+			local above=${PS1%"$last"}
+			PS1='\[\e]133;A;redraw=last\a\]'$above${above:+'\[\e]133;P;k=c\a\]'}$last'\[\e]133;B\a\]'
+		fi
 		[[ $PS2 == *'133;A'* ]] || PS2='\[\e]133;A;k=s\a\]'$PS2'\[\e]133;B\a\]'
 		[[ $PS0 == *'133;C'* ]] || PS0=$PS0'\e]133;C\a'
 		return "$status"
