@@ -1,5 +1,7 @@
 #include "links.hpp"
 
+#include <algorithm>
+
 #include <QRegularExpression>
 #include <QSysInfo>
 
@@ -59,6 +61,64 @@ QList<Span> findUrls(QStringView text) {
 		if (url.mid(prefix).startsWith(QLatin1String("//"))) prefix += 2;
 		if (len <= prefix) continue;
 		out.append({m.capturedStart(), len});
+	}
+	return out;
+}
+
+QList<Found> findLinks(QStringView text, const Resolve& resolve) {
+	QList<Found> out;
+	for (const auto& span: findUrls(text)) out.append({span, text.mid(span.start, span.length).toString()});
+	auto add = [&](qsizetype start, qsizetype length) {
+		const auto name = text.mid(start, length);
+		if (std::none_of(name.begin(), name.end(), [](QChar c) { return c.isLetterOrNumber(); })) return false;
+		const auto path = resolve(name.toString());
+		if (path.isEmpty()) return false;
+		out.append({{start, length}, path});
+		return true;
+	};
+
+	// A name with spaces is only known as one when it is quoted, as `ls` does.
+	static const QRegularExpression quoted(QStringLiteral(R"re('([^'"]*\s[^'"]*)'|"([^'"]*\s[^'"]*)")re"));
+	// Words end like URLs do, and at the icons some programs put before a name.
+	static const QRegularExpression word(QStringLiteral(R"([^\s<>"'`|\x{00}-\x{1f}\x{7f}\x{2500}-\x{259f}\x{e000}-\x{f8ff}]+)"),
+	    QRegularExpression::UseUnicodePropertiesOption);
+	static const QRegularExpression position(QStringLiteral(R"([:(]\d)"));
+
+	QList<Span> names;
+	for (auto it = quoted.globalMatchView(text); it.hasNext();) {
+		const auto m = it.next();
+		const int group = m.capturedLength(1) > 0 ? 1 : 2;
+		if (add(m.capturedStart(group), m.capturedLength(group))) names.append(out.last().span);
+	}
+	for (auto it = word.globalMatchView(text); it.hasNext();) {
+		const auto m = it.next();
+		const auto token = text.mid(m.capturedStart(), m.capturedLength());
+		if (token.size() > 4096 || token.contains(QLatin1String("://"))) continue;
+		if (std::any_of(names.begin(), names.end(), [&m](const Span& s) { return m.capturedStart() >= s.start && m.capturedStart() < s.start + s.length; })) continue;
+
+		// As written first, then without what often stands around a name.
+		QList<qsizetype> starts {0};
+		qsizetype open = 0;
+		while (open < token.size() && QStringLiteral("([{").contains(token[open])) open++;
+		if (open > 0) starts.append(open);
+		if (const auto equals = token.indexOf(QLatin1Char('=')); equals >= 0) starts.append(equals + 1);
+		bool found = false;
+		for (const auto start: starts) {
+			const auto rest = token.mid(start);
+			QList<qsizetype> lengths;
+			auto length = [&lengths](qsizetype n) {
+				if (n > 0 && !lengths.contains(n)) lengths.append(n);
+			};
+			length(rest.size());
+			length(trimmedLength(rest));
+			if (const auto p = position.matchView(rest); p.hasMatch()) length(p.capturedStart());
+			length(rest.indexOf(QLatin1Char(':')));
+			for (const auto n: lengths) {
+				found = add(m.capturedStart() + start, n);
+				if (found) break;
+			}
+			if (found) break;
+		}
 	}
 	return out;
 }

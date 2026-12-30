@@ -445,9 +445,12 @@ private:
 	[[nodiscard]] Link linkAtPosition(const QPointF& p) const;
 	[[nodiscard]] Link hyperlinkAt(int x, int y) const;
 	[[nodiscard]] QString hyperlinkUri(int x, int y) const;
-	[[nodiscard]] Link urlAt(int x, int y) const;
-	// The URLs written out in the rows on screen, for underlining them all.
-	[[nodiscard]] std::vector<Link> visibleUrls() const;
+	[[nodiscard]] Link writtenLinkAt(int x, int y) const;
+	// The absolute path of a file or directory named in the text, relative to the shell's directory;
+	// empty if there is none.
+	[[nodiscard]] QString resolveFile(const QString& name) const;
+	// The URLs and files written out in the rows on screen, for underlining them all.
+	[[nodiscard]] std::vector<Link> visibleLinks() const;
 	// Whether all links are underlined now (linkUnderlineAll and the link keys held).
 	[[nodiscard]] bool showAllLinks() const;
 	// Whether `mods` are the keys that make links clickable now.
@@ -617,6 +620,14 @@ private:
 	Qt::CursorShape mPointerShape = Qt::IBeamCursor;
 	Qt::KeyboardModifiers mPointerMods;
 	Link mHoverLink;
+	// Which names in the text are files, looked up again every second; with the terminal's lock.
+	struct FileNames {
+		QElapsedTimer age;
+		QString directory;
+		bool remote = false; // the text comes from another machine
+		QHash<QString, QString> paths;
+	};
+	mutable FileNames mFileNames;
 	// Links underlined in the last frame, and how its search matches were placed (see searchShift).
 	std::vector<Link> mFrameLinks;
 	bool mFrameShowsMatches = false;

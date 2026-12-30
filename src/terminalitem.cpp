@@ -27,6 +27,7 @@
 #include "clipboardcache.hpp"
 #include "commandline.hpp"
 #include "links.hpp"
+#include "localfile.hpp"
 
 namespace {
 
@@ -42,6 +43,7 @@ constexpr int HoldTimeoutMs = 1000; // a program that holds the screen longer th
 constexpr int BellIntervalMs = 100;
 // A shell that fails within this time never came up (Ghostty: 250 ms; the end is noticed up to 200 ms late).
 constexpr int ShellFailureMs = 450;
+constexpr int FileNamesMs = 1000;     // how long a name in the text counts as a file, or not, without looking
 constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
 // Set on a window once it was shown: terminals added to it later start right away.
 constexpr const char* WindowShownProperty = "duxConsoleShown";
@@ -1549,7 +1551,7 @@ void TerminalItem::paint(QPainter* p) {
 		if (!this->mHeld) {
 			this->beginFrame();
 			this->mFrameLinks.clear();
-			if (allLinks) this->mFrameLinks = this->visibleUrls(); // underlined
+			if (allLinks) this->mFrameLinks = this->visibleLinks(); // underlined
 			if (this->mHoverLink.valid()) this->mFrameLinks.push_back(this->mHoverLink);
 			this->mFrameShowsMatches = !this->mMatches.empty() && !this->altScreen() && this->searchShift(&this->mFrameShift);
 		}
@@ -2286,12 +2288,14 @@ void TerminalItem::wheelEvent(QWheelEvent* e) {
 // ---- links ------------------------------------------------------------------------
 
 bool TerminalItem::canOpenLink(const QString& link) const {
-	return links::openableUrl(link).isValid();
+	return link.startsWith('/') ? QFileInfo::exists(link) : links::openableUrl(link).isValid();
 }
 
 bool TerminalItem::openLink(const QString& link) const {
+	if (link.startsWith('/')) return localfile::open(link);
 	const auto url = links::openableUrl(link);
 	if (!url.isValid()) return false;
+	if (url.isLocalFile() && localfile::isProgram(url.toLocalFile())) return localfile::open(url.toLocalFile());
 	return QDesktopServices::openUrl(url);
 }
 
@@ -2316,12 +2320,12 @@ TerminalItem::Link TerminalItem::linkAtPosition(const QPointF& p) const {
 	return this->linkAtCell(col, row);
 }
 
-// A hyperlink a program set (OSC 8) wins over a URL in the text.
+// A hyperlink a program set (OSC 8) wins over what is written in the text.
 TerminalItem::Link TerminalItem::linkAtCell(int col, int viewportRow) const {
 	const auto lock = this->lockTerminal();
 	const int y = static_cast<int>(this->scrollbar().offset) + viewportRow;
 	auto link = this->hyperlinkAt(col, y);
-	if (!link.valid()) link = this->urlAt(col, y);
+	if (!link.valid()) link = this->writtenLinkAt(col, y);
 	return link;
 }
 
@@ -2377,8 +2381,31 @@ TerminalItem::Link TerminalItem::hyperlinkAt(int x, int y) const {
 	return link;
 }
 
-// A URL written out in the text, found in the whole line the cell is part of (wrapped rows joined).
-TerminalItem::Link TerminalItem::urlAt(int x, int y) const {
+QString TerminalItem::resolveFile(const QString& name) const {
+	auto& names = this->mFileNames;
+	if (!names.age.isValid() || names.age.hasExpired(FileNamesMs)) {
+		names.age.start();
+		names.directory = this->currentDirectory();
+		const auto running = this->runningCommands();
+		names.remote = running.contains(QLatin1String("ssh")) || running.contains(QLatin1String("mosh-client"));
+		names.paths.clear();
+	}
+	if (names.remote) return {};
+	if (const auto known = names.paths.constFind(name); known != names.paths.constEnd()) return *known;
+
+	QString path;
+	if (name.startsWith('/')) path = name;
+	else if (name.startsWith(QLatin1String("~/"))) path = QDir::homePath() + name.mid(1);
+	else if (!names.directory.isEmpty()) path = names.directory + '/' + name;
+	const QFileInfo info(path);
+	// No devices or pipes: opening one can do something.
+	path = !path.isEmpty() && (info.isFile() || info.isDir()) ? QDir::cleanPath(path) : QString();
+	names.paths.insert(name, path);
+	return path;
+}
+
+// A URL or file written out in the text, found in the whole line the cell is part of (wrapped rows joined).
+TerminalItem::Link TerminalItem::writtenLinkAt(int x, int y) const {
 	const auto lock = this->lockTerminal();
 	const int first = this->historyRows() - this->scrollbackCount();
 	const int total = static_cast<int>(this->scrollbar().total);
@@ -2399,11 +2426,11 @@ TerminalItem::Link TerminalItem::urlAt(int x, int y) const {
 	if (at == cells.end()) return {};
 	const auto index = static_cast<qsizetype>(at - cells.begin());
 
-	for (const auto& span: links::findUrls(text)) {
+	for (const auto& [span, target]: links::findLinks(text, [this](const QString& name) { return this->resolveFile(name); })) {
 		if (index < span.start || index >= span.start + span.length) continue;
 		const auto& a = cells[static_cast<size_t>(span.start)];
 		const auto& b = cells[static_cast<size_t>(span.start + span.length - 1)];
-		return {a.y, a.x, b.y, b.x + b.width - 1, text.mid(span.start, span.length)};
+		return {a.y, a.x, b.y, b.x + b.width - 1, target};
 	}
 	return {};
 }
@@ -2414,7 +2441,7 @@ bool TerminalItem::showAllLinks() const {
 	return this->mLinkUnderlineAll && this->linkKeysHeld(this->mPointerMods);
 }
 
-std::vector<TerminalItem::Link> TerminalItem::visibleUrls() const {
+std::vector<TerminalItem::Link> TerminalItem::visibleLinks() const {
 	const auto lock = this->lockTerminal();
 	const int top = static_cast<int>(this->scrollbar().offset);
 	const int bottom = std::min(top + this->mRows, static_cast<int>(this->scrollbar().total)) - 1;
@@ -2430,10 +2457,10 @@ std::vector<TerminalItem::Link> TerminalItem::visibleUrls() const {
 		qsizetype contentEnd = 0;
 		for (int rows = 0; this->appendRowText(y, text, cells, &contentEnd) && rows < MaxLinkRows; rows++) y++;
 		y++;
-		for (const auto& span: links::findUrls(text)) {
+		for (const auto& [span, target]: links::findLinks(text, [this](const QString& name) { return this->resolveFile(name); })) {
 			const auto& a = cells[static_cast<size_t>(span.start)];
 			const auto& b = cells[static_cast<size_t>(span.start + span.length - 1)];
-			found.push_back({a.y, a.x, b.y, b.x + b.width - 1, text.mid(span.start, span.length)});
+			found.push_back({a.y, a.x, b.y, b.x + b.width - 1, target});
 		}
 	}
 	return found;

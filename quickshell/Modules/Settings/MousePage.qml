@@ -9,7 +9,7 @@ SettingsPage {
         ChoiceRow {
             text: I18n.tr("Open Links With", "setting name")
             settingKey: "linkClick"
-            keywords: "url"
+            keywords: I18n.tr("url file path", "settings search keywords, space separated, add synonyms in your language")
             model: [I18n.tr("Ctrl+Click", "link choice"), I18n.tr("Click", "link choice"), I18n.tr("Off", "link choice")]
             values: ["ctrl", "click", "off"]
         }
@@ -18,7 +18,7 @@ SettingsPage {
             text: I18n.tr("Underline All Links", "setting name")
             settingKey: "linkUnderlineAll"
             description: I18n.tr("While Ctrl is held; otherwise only the one under the pointer", "setting description")
-            keywords: "url"
+            keywords: I18n.tr("url file path", "settings search keywords, space separated, add synonyms in your language")
         }
 
         ChoiceRow {

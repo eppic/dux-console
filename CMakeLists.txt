@@ -41,6 +41,7 @@ add_library(dux-console-core STATIC
     src/launchoptions.cpp
     src/launchoptions.hpp
     src/links.cpp
+    src/localfile.cpp
     src/links.hpp
     src/notifier.cpp
     src/notifier.hpp

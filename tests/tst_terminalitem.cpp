@@ -9,6 +9,7 @@
 #include <QQuickWindow>
 #include <QWheelEvent>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTest>
@@ -1317,6 +1318,37 @@ private slots:
 		QCOMPARE(t->linkAt(the.x(), the.y()), QString("https://example.org/target"));
 		const auto here = textAt(t.get(), "here");
 		QCOMPARE(t->linkAt(here.x(), here.y()), QString());
+	}
+
+	void findsFilesInTheText() {
+		QTemporaryDir dir;
+		QVERIFY(QDir(dir.path()).mkdir("src"));
+		QFile file(dir.filePath("src/foo.cpp"));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write("int x;\n");
+		file.close();
+		UrlCatcher catcher({"file"});
+		auto t = make("cd " + dir.path() + "; mkfifo pipe; printf 'src/foo.cpp:42:7: error\\nsrc/none.cpp pipe\\n'; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("pipe"), 3000);
+		const auto at = textAt(t.get(), "foo");
+		QCOMPARE(t->linkAt(at.x(), at.y()), file.fileName());
+		QCOMPARE(t->linkAt(textAt(t.get(), "42").x(), at.y()), QString());
+		for (const auto* text: {"none", "pipe", "error"}) QCOMPARE(t->linkAt(textAt(t.get(), text).x(), textAt(t.get(), text).y()), QString());
+		mouse(t.get(), QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::ControlModifier);
+		mouse(t.get(), QEvent::MouseButtonRelease, at, Qt::LeftButton, Qt::ControlModifier);
+		QCOMPARE(catcher.urls, QList<QUrl> {QUrl::fromLocalFile(file.fileName())});
+		QVERIFY(!t->canOpenLink(dir.filePath("gone")));
+	}
+
+	// Files of another machine: the same name here is a different file.
+	void findsNoFilesOverSsh() {
+		QTemporaryDir dir;
+		QVERIFY(QFile::copy(QStandardPaths::findExecutable("sleep"), dir.filePath("ssh")));
+		auto t = make("echo /etc/passwd; " + dir.filePath("ssh") + " 5; true");
+		QTRY_VERIFY_WITH_TIMEOUT(t->runningCommands().contains("ssh"), 3000);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("passwd"), 3000);
+		const auto at = textAt(t.get(), "passwd");
+		QCOMPARE(t->linkAt(at.x(), at.y()), QString());
 	}
 
 	void followsAUrlAcrossWrappedRows() {

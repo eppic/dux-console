@@ -1,7 +1,9 @@
 #include <QSysInfo>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include "links.hpp"
+#include "localfile.hpp"
 
 class TstLinks: public QObject {
 	Q_OBJECT
@@ -54,6 +56,52 @@ private slots:
 		QCOMPARE(urls("https:// mailto: http://."), QStringList {});
 		QCOMPARE(urls("xhttps://example.org"), QStringList {});
 		QCOMPARE(urls("git+https://example.org"), QStringList {});
+	}
+
+	void findsFiles_data() {
+		QTest::addColumn<QString>("text");
+		QTest::addColumn<QStringList>("found"); // as written in the text
+		QTest::newRow("compiler") << "src/foo.cpp:42:7: error: no" << QStringList {"src/foo.cpp"};
+		QTest::newRow("only a line") << "at src/foo.cpp:42" << QStringList {"src/foo.cpp"};
+		QTest::newRow("in brackets") << "src/foo.cpp(42): x (see README.md)." << QStringList {"src/foo.cpp", "README.md"};
+		QTest::newRow("grep") << "src/foo.cpp:int main() src/foo.cpp:3:int" << QStringList {"src/foo.cpp", "src/foo.cpp"};
+		QTest::newRow("sentence") << "Read README.md, then ~/x.sh." << QStringList {"README.md", "~/x.sh"};
+		QTest::newRow("option") << "--file=README.md" << QStringList {"README.md"};
+		QTest::newRow("quoted") << "'a b.md' \"a b.md\" `README.md`" << QStringList {"a b.md", "a b.md", "README.md"};
+		QTest::newRow("quoted sentence") << "'see README.md'" << QStringList {"README.md"};
+		QTest::newRow("icon") << QStringLiteral("\uf15bREADME.md") << QStringList {"README.md"};
+		QTest::newRow("colon in the name") << "odd:1" << QStringList {"odd:1"};
+		QTest::newRow("unknown") << "nothing here/or/there . .. / //" << QStringList {};
+		QTest::newRow("inside a URL") << "https://README.md ssh://README.md" << QStringList {"https://README.md"};
+	}
+	void findsFiles() {
+		QFETCH(QString, text);
+		QFETCH(QStringList, found);
+		const QStringList files = {"src/foo.cpp", "README.md", "~/x.sh", "a b.md", "odd:1", ".", "..", "/", "//"};
+		QStringList out;
+		for (const auto& [span, target]: links::findLinks(text, [&files](const QString& name) { return files.contains(name) ? "/r/" + name : QString(); })) {
+			out << text.mid(span.start, span.length);
+			QVERIFY(target == out.last() || target == "/r/" + out.last());
+		}
+		QCOMPARE(out, found);
+	}
+
+	void knowsPrograms() {
+		QTemporaryDir dir;
+		auto file = [&dir](const char* name, const QByteArray& content) {
+			QFile f(dir.filePath(name));
+			[&f] { QVERIFY(f.open(QIODevice::WriteOnly)); }();
+			f.write(content);
+			f.setPermissions(f.permissions() | QFileDevice::ExeOwner);
+			return f.fileName();
+		};
+		QVERIFY(localfile::isProgram(QFileInfo("/proc/self/exe").symLinkTarget()));
+		QVERIFY(localfile::isProgram(file("unknown", QByteArray("\0\1\2\3", 4))));
+		QVERIFY(localfile::isProgram(file("setup.exe", "MZ")));
+		QVERIFY(localfile::isProgram(file("app.jar", "PK")));
+		QVERIFY(!localfile::isProgram(file("run.sh", "#!/bin/sh\n")));
+		QVERIFY(!localfile::isProgram(file("photo.png", "\x89PNG\r\n\x1a\n"))); // executable on a drive without permissions
+		QVERIFY(!localfile::isProgram(dir.path()));
 	}
 
 	void opensOnlyAllowedSchemes() {
