@@ -30,6 +30,7 @@ FloatingWindow {
     property bool currentBell: false
     // Tabs the open close question is about.
     property var closePendingIds: []
+    property int pastePendingId: -1
     // Tab ids, the most recently used first, for settings.json "tabSwitch": "recent".
     property var recentTabs: []
     // While Ctrl stays down after Ctrl+Tab: the tabs stepped through and where in them.
@@ -89,7 +90,7 @@ FloatingWindow {
 
     function focusTerminal() {
         Qt.callLater(() => {
-            if (!renameDialog.opened && !closeDialog.opened)
+            if (!renameDialog.opened && !closeDialog.opened && !pasteDialog.opened)
                 currentPane?.restoreFocus();
         });
     }
@@ -408,6 +409,8 @@ FloatingWindow {
         // The question is moot once its tabs are gone (exit in the shell, a remote close).
         if (closeDialog.opened && !closePendingIds.some(id => indexOfTab(id) >= 0))
             closeDialog.item.cancel();
+        if (pasteDialog.opened && indexOfTab(pastePendingId) < 0)
+            pasteDialog.item.cancel();
         selectTab(index < currentIndex ? currentIndex - 1 : Math.min(currentIndex, tabs.count - 1));
     }
 
@@ -442,8 +445,19 @@ FloatingWindow {
             then();
             return;
         }
+        if (pasteDialog.opened)
+            pasteDialog.item.cancel();
         closePendingIds = ids;
         closeDialog.use(dialog => dialog.show(kind, lines, then));
+    }
+
+    // settings.json "pasteProtection": the text could run commands on its own. It goes to the tab it
+    // was meant for, whatever happens to the clipboard in the meantime.
+    function confirmPaste(id, text) {
+        if (pasteDialog.opened || closeDialog.opened)
+            return;
+        pastePendingId = id;
+        pasteDialog.use(dialog => dialog.show(text, () => panes.itemAt(indexOfTab(id))?.pasteAnyway(text)));
     }
 
     function allTabIds() {
@@ -484,7 +498,7 @@ FloatingWindow {
             windowMenu.item.close();
             return;
         }
-        if (closeDialog.opened || renameDialog.opened || tabMenu.item?.visible || terminalMenu.item?.visible)
+        if (closeDialog.opened || pasteDialog.opened || renameDialog.opened || tabMenu.item?.visible || terminalMenu.item?.visible)
             return;
         const button = showTabs ? tabsMenuButton : plainMenuButton;
         const row = showTabs ? tabBand : plainHeader;
@@ -802,6 +816,7 @@ FloatingWindow {
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onControlReleased: window.endTabCycle()
                 onBell: window.ringBell(tabId)
+                onPasteHeld: text => window.confirmPaste(tabId, text)
                 onNotificationRequested: (title, body) => window.programNotification(tabId, title, body)
                 onCommandFinished: (commandLine, exitCode, seconds) => window.commandFinished(tabId, commandLine, exitCode, seconds)
                 sharedZoom: window.zoom
@@ -863,6 +878,13 @@ FloatingWindow {
     }
 
     Part {
+        id: pasteDialog
+
+        source: Qt.resolvedUrl("PasteConfirmDialog.qml")
+        onCreated: item => item.finished.connect(window.focusTerminal)
+    }
+
+    Part {
         id: settingsPart
 
         source: Qt.resolvedUrl("SettingsWindow.qml")
@@ -884,7 +906,7 @@ FloatingWindow {
         interval: 100
         running: true
         onTriggered: {
-            for (const part of [terminalMenu, windowMenu, tabMenu, closeDialog, renameDialog, settingsPart])
+            for (const part of [terminalMenu, windowMenu, tabMenu, closeDialog, pasteDialog, renameDialog, settingsPart])
                 part.preload();
         }
     }

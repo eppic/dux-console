@@ -77,6 +77,8 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QString linkClick READ linkClick WRITE setLinkClick NOTIFY linkClickChanged)
 	// Whether Ctrl+wheel asks to zoom (zoomRequested); otherwise it scrolls like the plain wheel.
 	Q_PROPERTY(bool zoomWheel MEMBER mZoomWheel NOTIFY zoomWheelChanged)
+	// Whether a paste that could run commands on its own is held back (pasteHeld).
+	Q_PROPERTY(bool pasteProtection MEMBER mPasteProtection NOTIFY pasteProtectionChanged)
 	// Whether every link on screen is underlined while the keys that open links are held, not
 	// only the one under the pointer.
 	Q_PROPERTY(bool linkUnderlineAll MEMBER mLinkUnderlineAll NOTIFY linkUnderlineAllChanged)
@@ -205,6 +207,8 @@ public:
 	Q_INVOKABLE QStringList runningCommands() const;
 	Q_INVOKABLE void copySelection();
 	Q_INVOKABLE void pasteClipboard();
+	// Pastes without a check, for what the user agreed to after pasteHeld.
+	Q_INVOKABLE void pasteAnyway(QString text);
 	Q_INVOKABLE void sendText(const QString& text);
 	Q_INVOKABLE bool hasSelection() const;
 	Q_INVOKABLE void selectAll();
@@ -264,6 +268,7 @@ signals:
 	void keepOpenChanged();
 	void shellIntegrationChanged();
 	void programClipboardChanged();
+	void pasteProtectionChanged();
 	// Text went to the clipboard (not the middle-click selection), from the user or the program.
 	void copied();
 	void endedChanged();
@@ -287,6 +292,8 @@ signals:
 	void commandFinished(const QString& commandLine, int exitCode, qreal seconds);
 	// The program asks for a desktop notification (OSC 9, OSC 777). The title may be empty.
 	void notificationRequested(const QString& title, const QString& body);
+	// Nothing was pasted: the text could run commands on its own. pasteAnyway() does it after all.
+	void pasteHeld(const QString& text);
 
 protected:
 	void componentComplete() override;
@@ -386,7 +393,7 @@ private:
 	void sendKeyCode(GhosttyKey key, GhosttyMods mods);
 	bool forwardMouse(QMouseEvent* event, GhosttyMouseAction action);
 	void sendMouse(GhosttyMouseAction action, GhosttyMouseButton button, const QPointF& pos, Qt::KeyboardModifiers mods);
-	void pasteText(QString text);
+	void pasteText(const QString& text);
 	// Whether something dragged over the terminal can be dropped here. Only ever as a copy: a move
 	// would make the other program delete its text or file.
 	bool acceptDrag(QDropEvent* event) const;
@@ -602,6 +609,7 @@ private:
 	// many a program sends; with the terminal's lock.
 	std::vector<std::pair<QString, QString>> mNotifications;
 	bool mZoomWheel = true;
+	bool mPasteProtection = true;
 	bool mLinkUnderlineAll = true;
 	bool mAllLinksShown = false;
 	QPointF mPointer;

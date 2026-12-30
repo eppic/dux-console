@@ -441,6 +441,9 @@ private slots:
 	void commandNotifications() {
 		ConsoleSettings::Values v;
 		QVERIFY(v.programNotify);
+		QVERIFY(v.pasteProtection);
+		QVERIFY(ConsoleSettings::parse(R"({"pasteProtection": false})", v));
+		QVERIFY(!v.pasteProtection);
 		QVERIFY(ConsoleSettings::parse(R"({"programNotify": false})", v));
 		QVERIFY(!v.programNotify);
 		QVERIFY(v.commandNotify);

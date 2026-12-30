@@ -32,6 +32,7 @@ TerminalView {
     mouseShiftCapture: AppSettings.mouseShiftCapture
     programClipboard: AppSettings.programClipboard
     zoomWheel: AppSettings.zoomWheel
+    pasteProtection: AppSettings.pasteProtection
     linkUnderlineAll: AppSettings.linkUnderlineAll
     command: AppSettings.command
     arguments: argsJson !== "" ? JSON.parse(argsJson) : []

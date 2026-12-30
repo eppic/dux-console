@@ -94,6 +94,13 @@ SettingsPage {
             keywords: I18n.tr("notification message desktop osc", "settings search keywords, space separated, add synonyms in your language")
         }
 
+        SwitchRow {
+            text: I18n.tr("Ask Before Risky Paste", "setting name")
+            settingKey: "pasteProtection"
+            description: I18n.tr("When pasted or dropped text could run commands at once, such as several lines in a simple program", "setting description")
+            keywords: I18n.tr("clipboard insert protection warning confirm multiline", "settings search keywords, space separated, add synonyms in your language")
+        }
+
         ChoiceRow {
             text: I18n.tr("Keep Tab Open", "setting name")
             settingKey: "keepTabOpen"

@@ -748,7 +748,7 @@ private slots:
 	void plainPasteWithoutBrackets() {
 		auto t = byteReader(3);
 		QGuiApplication::clipboard()->setText("a\nb");
-		t->pasteClipboard();
+		t->pasteAnyway(QGuiApplication::clipboard()->text());
 		QTRY_COMPARE_WITH_TIMEOUT(hexOnScreen(t.get()), QString("61 0d 62"), 3000);
 	}
 
@@ -813,6 +813,52 @@ private slots:
 		QVERIFY(!t->screenText().contains("<")); // no Enter came with it
 		t->sendText("\r");
 		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("<" + typed + ">"), 3000);
+	}
+
+	void riskyPastesAreHeld_data() {
+		QTest::addColumn<QString>("text");
+		QTest::addColumn<bool>("bracketed");
+		QTest::addColumn<bool>("held");
+		QTest::newRow("one line") << "echo a" << false << false;
+		QTest::newRow("line end") << "echo a\n" << false << true;
+		QTest::newRow("carriage return") << "echo a\recho b" << false << true;
+		QTest::newRow("lines, bracketed") << "echo a\necho b\n" << true << false;
+		QTest::newRow("end of paste") << "a\x1b[201~b" << false << true;
+		QTest::newRow("end of paste, bracketed") << "a\x1b[201~b" << true << true;
+	}
+	void riskyPastesAreHeld() {
+		QFETCH(QString, text);
+		QFETCH(bool, bracketed);
+		QFETCH(bool, held);
+		// Tells how many bytes came in, so nothing of the text is run or shown.
+		auto t = make(QStringLiteral("stty raw -echo; %1printf ready; dd bs=1000 count=1 2>/dev/null | wc -c | sed 's/.*/<&>/'; sleep 3").arg(bracketed ? "printf '\\033[?2004h'; " : ""), 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		QSignalSpy asked(t.get(), &TerminalItem::pasteHeld);
+		QGuiApplication::clipboard()->setText(text);
+		t->pasteClipboard();
+		QMimeData data;
+		data.setText(text);
+		if (held) {
+			drop(t.get(), data, Qt::CopyAction);
+			QTRY_COMPARE_WITH_TIMEOUT(asked.count(), 2, 1000);
+			QCOMPARE(asked.at(0).at(0).toString(), text);
+			QTest::qWait(100);
+			QVERIFY(!t->screenText().contains("<")); // nothing went in
+			t->pasteAnyway(text);
+		}
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains(QStringLiteral("<%1>").arg(text.size() + (bracketed ? 12 : 0))), 3000);
+		QCOMPARE(asked.count(), held ? 2 : 0);
+	}
+
+	void pasteProtectionCanBeOff() {
+		auto t = make("stty -echo; printf ready; read -r a; read -r b; printf '<%s,%s>' \"$a\" \"$b\"; sleep 3", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("ready"), 3000);
+		t->setProperty("pasteProtection", false);
+		QSignalSpy asked(t.get(), &TerminalItem::pasteHeld);
+		QGuiApplication::clipboard()->setText("one\r\ntwo\n");
+		t->pasteClipboard();
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("<one,two>"), 3000);
+		QCOMPARE(asked.count(), 0);
 	}
 
 	void dropsThatDoNotFitAreRefused() {

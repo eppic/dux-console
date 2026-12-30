@@ -1472,8 +1472,21 @@ bool TerminalItem::modeEnabled(GhosttyMode mode) const {
 	return config.value;
 }
 
+// Every way to paste goes through here. A program that knows about pastes gets several lines as one
+// piece, any other runs each line at once; the sequence that ends a paste is never there by accident.
+void TerminalItem::pasteText(const QString& text) {
+	const auto data = text.toUtf8();
+	const bool risky = this->modeEnabled(GHOSTTY_MODE_BRACKETED_PASTE) ? data.contains("\x1b[201~") : !ghostty_paste_is_safe(data.constData(), static_cast<size_t>(data.size()));
+	if (!risky || !this->mPasteProtection || !this->mPty.running()) {
+		this->pasteAnyway(text);
+		return;
+	}
+	// Later: a click or drop still has to finish, and it takes the keyboard for the terminal.
+	QMetaObject::invokeMethod(this, [this, text] { emit this->pasteHeld(text); }, Qt::QueuedConnection);
+}
+
 // Brackets the text if the app asked for bracketed paste; control bytes that could end the paste are dropped.
-void TerminalItem::pasteText(QString text) {
+void TerminalItem::pasteAnyway(QString text) {
 	if (text.isEmpty()) return;
 	text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
 	auto data = text.toUtf8();
