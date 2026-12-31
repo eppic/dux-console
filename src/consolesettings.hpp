@@ -64,6 +64,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(bool linkUnderlineAll READ linkUnderlineAll NOTIFY changed)
 	Q_PROPERTY(QString newTabPosition READ newTabPosition NOTIFY changed)
 	Q_PROPERTY(QString tabSwitch READ tabSwitch NOTIFY changed)
+	Q_PROPERTY(bool folderIcons READ folderIcons NOTIFY changed)
 	Q_PROPERTY(QVariantMap keybinds READ keybinds NOTIFY changed)
 	Q_PROPERTY(QVariantMap defaultKeys READ defaultKeys CONSTANT)
 	// What is wrong with the file, one line each; empty when nothing is. Re-sent on every reload
@@ -129,6 +130,7 @@ public:
 		bool linkUnderlineAll = true; // every link on screen is underlined while the link keys are held
 		QString newTabPosition = QStringLiteral("next"); // next | end: where a new tab goes
 		QString tabSwitch = QStringLiteral("order"); // order | recent: what Ctrl+Tab steps through
+		bool folderIcons = true; // the icon of a tab shows what kind of folder it is in
 		// action -> key sequences; empty when "none" turned the action off
 		std::map<QString, QStringList> keybinds = defaultKeybinds();
 
@@ -193,6 +195,7 @@ public:
 	[[nodiscard]] bool linkUnderlineAll() const { return this->mValues.linkUnderlineAll; }
 	[[nodiscard]] QString newTabPosition() const { return this->mValues.newTabPosition; }
 	[[nodiscard]] QString tabSwitch() const { return this->mValues.tabSwitch; }
+	[[nodiscard]] bool folderIcons() const { return this->mValues.folderIcons; }
 	[[nodiscard]] QString newTabButton() const { return this->mValues.newTabButton; }
 	[[nodiscard]] QString newTabDirectory() const { return this->mValues.newTabDirectory; }
 	[[nodiscard]] QString newWindowDirectory() const { return this->mValues.newWindowDirectory; }

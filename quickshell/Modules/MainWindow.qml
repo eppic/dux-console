@@ -111,6 +111,7 @@ FloatingWindow {
             "working": false,
             "workProgress": -1,
             "directory": "",
+            "place": "",
             "cwd": cwd,
             "argsJson": command?.length > 0 ? JSON.stringify(command) : ""
         });
@@ -678,7 +679,7 @@ FloatingWindow {
             tabInfo: (index, model) => ({
                         // Blank until the shell sets a title or its folder is known, so "Terminal" does not flash up on every new tab.
                         "title": model.customTitle || model.title || model.directory || (model.waited ? I18n.tr("Terminal", "tab title before the shell sets one") : ""),
-                        "icon": "terminal",
+                        "icon": AppSettings.folderIcons ? PlaceIcons.iconFor(model.place) : "terminal",
                         "marked": model.bell
                     })
             onActivated: index => window.selectTab(index)
@@ -855,6 +856,11 @@ FloatingWindow {
                     if (i >= 0)
                         tabs.setProperty(i, "directory", directoryName);
                     window.refreshTitle();
+                }
+                onPlaceChanged: {
+                    const i = window.indexOfTab(tabId);
+                    if (i >= 0)
+                        tabs.setProperty(i, "place", place);
                 }
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onControlReleased: window.endTabCycle()

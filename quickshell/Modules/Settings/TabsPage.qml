@@ -34,6 +34,13 @@ SettingsPage {
             model: [I18n.tr("Tab Bar", "ctrl+tab order"), I18n.tr("Last Used", "ctrl+tab order")]
             values: ["order", "recent"]
         }
+
+        SwitchRow {
+            text: I18n.tr("Folder Icons", "setting name")
+            settingKey: "folderIcons"
+            description: I18n.tr("Tabs show an icon for the home folder, downloads, projects and more", "setting description")
+            keywords: I18n.tr("directory git xdg", "settings search keywords, space separated, add synonyms in your language")
+        }
     }
 
     SettingsCard {

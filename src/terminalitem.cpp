@@ -28,6 +28,7 @@
 
 #include "clipboardcache.hpp"
 #include "contrast.hpp"
+#include "places.hpp"
 #include "commandline.hpp"
 #include "links.hpp"
 #include "localfile.hpp"
@@ -825,6 +826,8 @@ void TerminalItem::ensureStarted(bool force) {
 	}
 
 	const auto cwd = this->startDirectory();
+	// Known before the first output, so that the icon does not change right away.
+	this->updatePlace(QFileInfo(cwd.isEmpty() ? QDir::currentPath() : cwd).canonicalFilePath());
 
 	QStringList env = {
 	    QStringLiteral("TERM=") + QLatin1String(TermName),
@@ -1418,12 +1421,20 @@ bool TerminalItem::openDirectory() const {
 void TerminalItem::checkDirectory() {
 	const auto dir = this->currentDirectory();
 	QString name;
-	if (dir == QDir::homePath()) name = QStringLiteral("~");
+	if (dir == places::standard().home) name = QStringLiteral("~");
 	else if (dir == QLatin1String("/")) name = dir;
 	else name = QFileInfo(dir).fileName();
+	if (!dir.isEmpty()) this->updatePlace(dir); // each time: the folder may have become a repository
 	if (name.isEmpty() || name == this->mDirectoryName) return; // an ended shell keeps its last one
 	this->mDirectoryName = name;
 	emit this->directoryNameChanged();
+}
+
+void TerminalItem::updatePlace(const QString& dir) {
+	auto place = places::kindOf(dir, places::standard());
+	if (place == this->mPlace) return;
+	this->mPlace = std::move(place);
+	emit this->placeChanged();
 }
 
 // ---- selection ----------------------------------------------------------------

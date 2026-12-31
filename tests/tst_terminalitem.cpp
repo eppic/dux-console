@@ -456,6 +456,16 @@ private slots:
 		QCOMPARE(spy.count(), 3);
 	}
 
+	void knowsWhatKindOfFolderItIsIn() {
+		QTemporaryDir dir;
+		auto t = make(QStringLiteral("sleep 1; cd /usr && echo one && sleep 1; cd '%1' && echo two && sleep 1; mkdir .git; echo three; sleep 1; cd; echo four; sleep 5").arg(dir.path()));
+		QCOMPARE(t->place(), QString()); // /tmp, before any output
+		QTRY_COMPARE_WITH_TIMEOUT(t->place(), QString("system"), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->place(), QString(), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->place(), QString("repository"), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->place(), QString("home"), 3000);
+	}
+
 	void noDirectoryAfterExit() {
 		auto t = make("exit 0");
 		QSignalSpy spy(t.get(), &TerminalItem::exited);

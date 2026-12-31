@@ -177,6 +177,13 @@ private slots:
 		QCOMPARE(v.tabSwitch, QString("order"));
 	}
 
+	void folderIcons() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.folderIcons);
+		QVERIFY(ConsoleSettings::parse(R"({"folderIcons": false})", v));
+		QVERIFY(!v.folderIcons);
+	}
+
 	void middleClickModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.middleClick, QString("paste"));
