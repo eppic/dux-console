@@ -17,8 +17,8 @@ SettingsPage {
         ChoiceRow {
             text: I18n.tr("Middle Click", "setting name")
             settingKey: "middleClick"
-            description: I18n.tr("Scrolls as in a browser. Full-screen programs always paste", "setting description")
-            keywords: I18n.tr("wheel button autoscroll primary selection", "settings search keywords, space separated, add synonyms in your language")
+            description: I18n.tr("Scrolls and opens links as in a browser. Full-screen programs always paste", "setting description")
+            keywords: I18n.tr("wheel button autoscroll primary selection links", "settings search keywords, space separated, add synonyms in your language")
             model: [I18n.tr("Paste", "middle click choice"), I18n.tr("Scroll", "middle click choice")]
             values: ["paste", "scroll"]
         }
