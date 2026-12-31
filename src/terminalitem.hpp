@@ -318,6 +318,7 @@ protected:
 	bool eventFilter(QObject* watched, QEvent* event) override;
 	void keyPressEvent(QKeyEvent* event) override;
 	void keyReleaseEvent(QKeyEvent* event) override;
+	QSGNode* updatePaintNode(QSGNode* node, UpdatePaintNodeData* data) override;
 	void focusInEvent(QFocusEvent* event) override;
 	void focusOutEvent(QFocusEvent* event) override;
 	void mousePressEvent(QMouseEvent* event) override;

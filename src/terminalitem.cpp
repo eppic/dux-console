@@ -17,6 +17,8 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QMimeData>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRegularExpression>
@@ -238,6 +240,14 @@ GhosttyPoint point(GhosttyPointTag tag, int x, int y) {
 	p.value.coordinate.x = static_cast<uint16_t>(std::max(0, x));
 	p.value.coordinate.y = static_cast<uint32_t>(std::max(0, y));
 	return p;
+}
+
+// Whether the current OpenGL context runs on the processor.
+bool emulatedOpenGl() {
+	auto* context = QOpenGLContext::currentContext();
+	if (!context) return false;
+	const QByteArray renderer(reinterpret_cast<const char*>(context->functions()->glGetString(GL_RENDERER)));
+	return renderer.contains("llvmpipe") || renderer.contains("softpipe") || renderer.contains("swrast");
 }
 
 // The outlined lock of the Material icons, on their 24x24 grid.
@@ -1616,6 +1626,14 @@ void TerminalItem::dropEvent(QDropEvent* event) {
 void TerminalItem::beginFrame() {
 	ghostty_render_state_begin_update(this->mRender, this->mTerm);
 	this->mFrameTop = static_cast<int>(this->scrollbar().offset);
+}
+
+// Without a graphics card (in a virtual machine, say) Mesa emulates OpenGL. Painting through that
+// crashes once a second window is open and leaves old text behind, so the picture is painted in
+// memory there. Only the render thread can ask for the renderer.
+QSGNode* TerminalItem::updatePaintNode(QSGNode* node, UpdatePaintNodeData* data) {
+	if (!node && this->renderTarget() != QQuickPaintedItem::Image && emulatedOpenGl()) this->setRenderTarget(QQuickPaintedItem::Image);
+	return QQuickPaintedItem::updatePaintNode(node, data);
 }
 
 void TerminalItem::paint(QPainter* p) {
