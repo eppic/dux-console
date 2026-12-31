@@ -14,6 +14,7 @@ Singleton {
     readonly property string colorSource: config.colorSource
     readonly property string preset: config.preset
     readonly property bool alwaysBlack: config.alwaysBlack
+    readonly property string minimumContrast: config.minimumContrast
     readonly property int opacity: config.opacity
     readonly property bool backgroundBlur: config.backgroundBlur
     readonly property string motionDuration: config.motionDuration

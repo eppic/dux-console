@@ -219,6 +219,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("colorSource", {"auto", "preset"}, v.colorSource);
 	r.choice("preset", {"purple", "blue", "green", "orange", "red", "cyan", "pink", "amber", "coral", "monochrome"}, v.preset);
 	r.flag("alwaysBlack", v.alwaysBlack);
+	r.choice("minimumContrast", {"off", "light", "dark", "both"}, v.minimumContrast);
 	r.number("opacity", 0, 100, v.opacity);
 	r.flag("backgroundBlur", v.backgroundBlur);
 	r.choice("motionDuration", {"off", "shorter", "short", "medium", "long", "longer"}, v.motionDuration);
@@ -300,6 +301,7 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"colorSource", v.colorSource},
 	    {"preset", v.preset},
 	    {"alwaysBlack", v.alwaysBlack},
+	    {"minimumContrast", v.minimumContrast},
 	    {"opacity", v.opacity},
 	    {"backgroundBlur", v.backgroundBlur},
 	    {"motionDuration", v.motionDuration},

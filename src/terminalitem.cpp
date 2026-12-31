@@ -27,6 +27,7 @@
 #include <QThread>
 
 #include "clipboardcache.hpp"
+#include "contrast.hpp"
 #include "commandline.hpp"
 #include "links.hpp"
 #include "localfile.hpp"
@@ -505,6 +506,13 @@ void TerminalItem::setPasswordLock(bool v) {
 	if (v == this->mPasswordLock) return;
 	this->mPasswordLock = v;
 	emit this->passwordLockChanged();
+	this->update();
+}
+
+void TerminalItem::setMinimumContrast(qreal v) {
+	if (v == this->mMinimumContrast) return;
+	this->mMinimumContrast = v;
+	emit this->minimumContrastChanged();
 	this->update();
 }
 
@@ -1733,6 +1741,7 @@ void TerminalItem::paint(QPainter* p) {
 	};
 	std::vector<Cell> row(static_cast<size_t>(this->mCols));
 	Cell cursorCell;
+	QColor contrastText, contrastBg, contrastResult; // neighbors mostly have the same colors
 
 	ghostty_render_state_get(this->mRender, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &this->mRowIter);
 	for (int r = 0; r < this->mRows && ghostty_render_state_row_iterator_next(this->mRowIter); r++) {
@@ -1757,15 +1766,9 @@ void TerminalItem::paint(QPainter* p) {
 			cell.fg = ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &rgb) == GHOSTTY_SUCCESS ? fromRgb(rgb) : defaultFg;
 			cell.bg = ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &rgb) == GHOSTTY_SUCCESS ? fromRgb(rgb) : defaultBg;
 			if (cell.style.flags & GHOSTTY_STYLE_FLAG_INVERSE) std::swap(cell.fg, cell.bg);
-			if (cell.style.flags & GHOSTTY_STYLE_FLAG_FAINT) cell.fg = mix(cell.bg, cell.fg, 0.6);
 			cell.selected = hasSelection && c >= rowSelection.start_x && c <= rowSelection.end_x;
 			cell.link = false;
 			if (allLinks) ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &cell.link);
-			if (cell.selected) {
-				cell.bg = this->mSelectionColor;
-				cell.fg = this->mSelectionText;
-			}
-
 			cell.text.clear();
 			if (wide != GHOSTTY_CELL_WIDE_SPACER_TAIL && wide != GHOSTTY_CELL_WIDE_SPACER_HEAD
 			    && !(cell.style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE)) {
@@ -1776,6 +1779,22 @@ void TerminalItem::paint(QPainter* p) {
 					cell.text = QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(std::min<size_t>(graphemes.len, 16)));
 				}
 			}
+
+			if (cell.selected) {
+				cell.bg = this->mSelectionColor;
+				cell.fg = this->mSelectionText;
+				continue;
+			}
+			if (this->mMinimumContrast > 1 && !contrast::isGraphic(cell.text)) {
+				if (cell.fg != contrastText || cell.bg != contrastBg) {
+					contrastText = cell.fg;
+					contrastBg = cell.bg;
+					contrastResult = contrast::readable(cell.fg, cell.bg, this->mMinimumContrast);
+				}
+				cell.fg = contrastResult;
+			}
+			// After the contrast, so that faint text stays fainter than the rest.
+			if (cell.style.flags & GHOSTTY_STYLE_FLAG_FAINT) cell.fg = mix(cell.bg, cell.fg, 0.6);
 		}
 		for (; c < this->mCols; c++) row[static_cast<size_t>(c)] = Cell {{}, defaultFg, defaultBg, {}, 1, false};
 

@@ -92,6 +92,15 @@ SettingsPage {
             maximum: 32
             unit: "pt"
         }
+
+        ChoiceRow {
+            text: I18n.tr("Minimum Contrast", "setting name")
+            settingKey: "minimumContrast"
+            description: I18n.tr("Adjusts hard-to-read text colors in these themes", "setting description")
+            keywords: I18n.tr("readable legibility accessibility colors", "settings search keywords, space separated, add synonyms in your language")
+            model: [I18n.tr("Off", "minimum contrast choice"), I18n.tr("Light", "minimum contrast choice, in the light theme"), I18n.tr("Dark", "minimum contrast choice, in the dark theme"), I18n.tr("Both", "minimum contrast choice, in the light and the dark theme")]
+            values: ["off", "light", "dark", "both"]
+        }
     }
 
     SettingsCard {

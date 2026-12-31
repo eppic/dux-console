@@ -28,6 +28,8 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(qreal fontSize READ fontSize WRITE setFontSize NOTIFY fontChanged)
 	Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY cursorStyleChanged)
 	// A lock takes the cursor's place while a program asks for a password.
+	// Text gets at least this contrast ratio to its background, 1 leaves all colors as they are.
+	Q_PROPERTY(qreal minimumContrast READ minimumContrast WRITE setMinimumContrast NOTIFY minimumContrastChanged)
 	Q_PROPERTY(bool passwordLock READ passwordLock WRITE setPasswordLock NOTIFY passwordLockChanged)
 	Q_PROPERTY(bool passwordInput READ passwordInput NOTIFY passwordInputChanged)
 	// What the program reports about its work (OSC 9;4): "" for nothing, "normal", "error", "paused" or
@@ -149,6 +151,8 @@ public:
 	void setCursorBlink(bool v);
 	[[nodiscard]] bool passwordLock() const { return this->mPasswordLock; }
 	void setPasswordLock(bool v);
+	[[nodiscard]] qreal minimumContrast() const { return this->mMinimumContrast; }
+	void setMinimumContrast(qreal v);
 	[[nodiscard]] QString progressState() const { return this->mProgressState; }
 	[[nodiscard]] int progress() const { return this->mProgress; }
 	[[nodiscard]] bool statusWorking() const { return this->mStatus.working; }
@@ -278,6 +282,7 @@ signals:
 	void cursorStyleChanged();
 	void cursorBlinkChanged();
 	void passwordLockChanged();
+	void minimumContrastChanged();
 	void passwordInputChanged();
 	void progressChanged();
 	void programStatusChanged();
@@ -563,6 +568,7 @@ private:
 	QColor mForeground {0xeb, 0xee, 0xf0};
 	QColor mBackground {0x0a, 0x0f, 0x10};
 	bool mPaintsBackground = true;
+	qreal mMinimumContrast = 1;
 	QColor mCursorColor {0x7a, 0xd6, 0xee};
 	QColor mSelectionColor {0x4e, 0xad, 0xc3};
 	QColor mSelectionText {0xeb, 0xee, 0xf0};

@@ -46,6 +46,7 @@ TerminalView {
     selectionColor: DmsColors.terminalSelection
     selectionTextColor: DmsColors.terminalSelectionText
     palette: DmsColors.ansi
+    minimumContrast: ["both", DmsColors.modeKey].includes(AppSettings.minimumContrast) ? 3 : 1
     matchColor: DmsColors.terminalMatch
     matchTextColor: DmsColors.terminalMatchText
     currentMatchColor: DmsColors.terminalCurrentMatch

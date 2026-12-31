@@ -1209,6 +1209,34 @@ private slots:
 		QCOMPARE(img.pixelColor(rgb).name(), QColor::fromRgb(10, 20, 30).name());
 	}
 
+	void keepsTextReadable() {
+		// White on almost white: an underlined letter, a block, faint and hidden text.
+		auto t = make("printf '\\033[38;2;255;255;255m\\033[4mM\\033[24m\\342\\226\\210\\033[4;2mM\\033[22;8mM\\033[0m'; sleep 3");
+		t->setBackground(QColor("#f5f7f0"));
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("M"), 3000);
+		// The darkest pixel of a cell.
+		const auto darkest = [&t](int column) {
+			QImage img(t->size().toSize(), QImage::Format_ARGB32_Premultiplied);
+			img.fill(Qt::transparent);
+			QPainter painter(&img);
+			t->paint(&painter);
+			painter.end();
+			const auto center = cellCenter(t.get(), column, 0);
+			int least = 255;
+			for (int x = int(center.x() - t->cellWidth() / 2) + 1; x < int(center.x() + t->cellWidth() / 2) - 1; x++) {
+				for (int y = int(center.y() - t->cellHeight() / 2); y < int(center.y() + t->cellHeight() / 2); y++) least = std::min(least, img.pixelColor(x, y).lightness());
+			}
+			return least;
+		};
+		QVERIFY(darkest(0) > 235); // off by default
+		t->setMinimumContrast(3);
+		const int text = darkest(0);
+		QVERIFY(text < 160);
+		QVERIFY(darkest(1) > 235); // a part of a picture
+		const int faint = darkest(2);
+		QVERIFY(faint > text + 20 && faint < 220);
+	}
+
 	void leavesTheBackgroundOut() {
 		auto t = make("printf 'a \\033[41m  \\033[0m'; sleep 3");
 		t->setBackground(QColor(1, 2, 3));
