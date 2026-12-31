@@ -72,6 +72,9 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QString directoryName READ directoryName NOTIFY directoryNameChanged)
 	// What kind of folder that is, see places::kindOf.
 	Q_PROPERTY(QString place READ place NOTIFY placeChanged)
+	// What kind of program has been running in the foreground for a moment, see programs::kindOf;
+	// "fullscreen" for any other that fills the screen.
+	Q_PROPERTY(QString program READ program NOTIFY programChanged)
 	Q_PROPERTY(bool running READ running NOTIFY runningChanged)
 	Q_PROPERTY(int columns READ columns NOTIFY gridChanged)
 	Q_PROPERTY(int rows READ rows NOTIFY gridChanged)
@@ -243,6 +246,7 @@ public:
 	Q_INVOKABLE QString currentDirectory() const;
 	[[nodiscard]] QString directoryName() const { return this->mDirectoryName; }
 	[[nodiscard]] QString place() const { return this->mPlace; }
+	[[nodiscard]] QString program() const { return this->mProgramKind; }
 	// What closing this terminal would stop: the commands running in its foreground, led by
 	// the program itself when that is not a shell (a `command` such as btop). Empty at a prompt.
 	Q_INVOKABLE QStringList runningCommands() const;
@@ -308,6 +312,7 @@ signals:
 	void titleChanged();
 	void directoryNameChanged();
 	void placeChanged();
+	void programChanged();
 	void runningChanged();
 	void gridChanged();
 	void scrollChanged();
@@ -639,8 +644,14 @@ private:
 	QTimer mDirectoryCheck; // reads the working directory again after output
 	QString mDirectoryName;
 	QString mPlace;
+	QString mProgramKind;
+	QString mNextProgram; // shown once it has run for a moment
+	QTimer mProgramDelay;
 	void updatePlace(const QString& dir);
 	void checkDirectory();
+	[[nodiscard]] QString runningProgram() const;
+	void checkProgram();
+	void setProgram(const QString& kind);
 	QPointer<QQuickWindow> mWatchedWindow;
 	bool mComplete = false;
 

@@ -54,6 +54,10 @@ public:
 	// while a shell waits at its prompt. Background jobs do not count.
 	[[nodiscard]] QStringList foregroundCommands() const;
 
+	// The names of each process in the foreground (see programs::namesOf), oldest first, without the
+	// shells among them. For another program than a shell the started one counts too.
+	[[nodiscard]] QList<QStringList> foregroundPrograms(const QStringList& shells) const;
+
 	// The program reads a line without showing it, as password prompts do: echo is off, but not line
 	// editing (shells and editors turn both off). Checked a few times a second.
 	[[nodiscard]] bool passwordInput() const { return this->mPasswordInput; }
@@ -63,6 +67,12 @@ signals:
 	void finished(int exitCode);
 
 private:
+	struct Process {
+		pid_t pid;
+		QString name;
+	};
+
+	[[nodiscard]] QList<Process> foregroundProcesses() const;
 	void readLoop();
 	// Reads until nothing is waiting; false once the program's side is closed.
 	bool drain(char* buf, size_t size);

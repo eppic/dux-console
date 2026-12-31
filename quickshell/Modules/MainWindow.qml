@@ -26,6 +26,7 @@ FloatingWindow {
     // ListModel.get() bindings do not notice setProperty(), so the title is refreshed by hand.
     property string currentTitle: ""
     property string currentPlace: ""
+    property string currentProgram: ""
     readonly property bool focused: tabBand.Window.active
     // The tab in front rang while the window had no focus. Kept by hand like the title.
     property bool currentBell: false
@@ -44,6 +45,7 @@ FloatingWindow {
     function refreshTitle() {
         currentTitle = tabTitle(currentIndex);
         currentPlace = tabs.get(currentIndex)?.place ?? "";
+        currentProgram = tabs.get(currentIndex)?.program ?? "";
     }
 
     function refreshBell() {
@@ -114,6 +116,7 @@ FloatingWindow {
             "workProgress": -1,
             "directory": "",
             "place": "",
+            "program": "",
             "cwd": cwd,
             "argsJson": command?.length > 0 ? JSON.stringify(command) : ""
         });
@@ -681,7 +684,7 @@ FloatingWindow {
             tabInfo: (index, model) => ({
                         // Blank until the shell sets a title or its folder is known, so "Terminal" does not flash up on every new tab.
                         "title": model.customTitle || model.title || model.directory || (model.waited ? I18n.tr("Terminal", "tab title before the shell sets one") : ""),
-                        "icon": AppSettings.folderIcons ? PlaceIcons.iconFor(model.place) : "",
+                        "icon": TabIcons.iconFor(model.place, model.program),
                         "marked": model.bell
                     })
             onActivated: index => window.selectTab(index)
@@ -780,10 +783,10 @@ FloatingWindow {
                 id: plainIcon
 
                 anchors.verticalCenter: parent.verticalCenter
-                name: PlaceIcons.iconFor(window.currentPlace)
+                name: TabIcons.iconFor(window.currentPlace, window.currentProgram)
                 size: Style.iconSizeMedium
                 color: Style.surfaceText
-                visible: AppSettings.folderIcons
+                visible: name !== ""
             }
 
             StyledText {
@@ -896,6 +899,12 @@ FloatingWindow {
                     const i = window.indexOfTab(tabId);
                     if (i >= 0)
                         tabs.setProperty(i, "place", place);
+                    window.refreshTitle();
+                }
+                onProgramChanged: {
+                    const i = window.indexOfTab(tabId);
+                    if (i >= 0)
+                        tabs.setProperty(i, "program", program);
                     window.refreshTitle();
                 }
                 onExited: window.removeTab(window.indexOfTab(tabId))

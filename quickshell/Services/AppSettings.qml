@@ -60,6 +60,7 @@ Singleton {
     readonly property string newTabPosition: config.newTabPosition
     readonly property string tabSwitch: config.tabSwitch
     readonly property bool folderIcons: config.folderIcons
+    readonly property bool programIcons: config.programIcons
     // action name -> list of key sequence strings (empty list = turned off with "none")
     readonly property var keybinds: config.keybinds
     // What is wrong in the file, "line N: key: why"; empty when it is fine.

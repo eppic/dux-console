@@ -229,6 +229,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("newTabPosition", {"next", "end"}, v.newTabPosition);
 	r.choice("tabSwitch", {"order", "recent"}, v.tabSwitch);
 	r.flag("folderIcons", v.folderIcons);
+	r.flag("programIcons", v.programIcons);
 
 	if (const auto kb = r.value("keybinds"); kb && !kb->isObject()) {
 		r.problem("keybinds", QStringLiteral("not an object"));
@@ -348,6 +349,7 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"newTabPosition", v.newTabPosition},
 	    {"tabSwitch", v.tabSwitch},
 	    {"folderIcons", v.folderIcons},
+	    {"programIcons", v.programIcons},
 	};
 }
 

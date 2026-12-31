@@ -29,6 +29,7 @@
 #include "clipboardcache.hpp"
 #include "contrast.hpp"
 #include "places.hpp"
+#include "programs.hpp"
 #include "commandline.hpp"
 #include "links.hpp"
 #include "localfile.hpp"
@@ -50,6 +51,7 @@ constexpr int ShellFailureMs = 450;
 constexpr int FileNamesMs = 1000;     // how long a name in the text counts as a file, or not, without looking
 constexpr int AttentionDelayMs = 500;
 constexpr int ProgressTimeoutMs = 15000; // without a new report the program is taken for gone, like Ghostty does
+constexpr int ProgramDelayMs = 400; // on top of the check after output: commands that end at once show no icon
 constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
 // Set on a window once it was shown: terminals added to it later start right away.
 constexpr const char* WindowShownProperty = "duxConsoleShown";
@@ -366,6 +368,13 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->mDirectoryCheck.setSingleShot(true);
 	this->mDirectoryCheck.setInterval(DirectoryCheckMs);
 	QObject::connect(&this->mDirectoryCheck, &QTimer::timeout, this, &TerminalItem::checkDirectory);
+	QObject::connect(&this->mDirectoryCheck, &QTimer::timeout, this, &TerminalItem::checkProgram);
+	this->mProgramDelay.setSingleShot(true);
+	this->mProgramDelay.setInterval(ProgramDelayMs);
+	QObject::connect(&this->mProgramDelay, &QTimer::timeout, this, [this] {
+		if (this->runningProgram() == this->mNextProgram) this->setProgram(this->mNextProgram);
+		else this->checkProgram();
+	});
 	this->mAutoscroll.setInterval(AutoscrollMs);
 	QObject::connect(&this->mAutoscroll, &QTimer::timeout, this, &TerminalItem::autoscrollTick);
 
@@ -855,6 +864,7 @@ void TerminalItem::ensureStarted(bool force) {
 	this->mRuntime.start();
 	if (this->mPty.start(program, args, cwd, env, this->mCols, this->mRows)) {
 		this->mPty.resize(this->mCols, this->mRows, static_cast<int>(this->width()), static_cast<int>(this->height()));
+		this->mProgramDelay.start(); // a program started right away may print nothing for long
 		emit this->runningChanged();
 	}
 }
@@ -1445,6 +1455,29 @@ void TerminalItem::checkDirectory() {
 	if (name.isEmpty() || name == this->mDirectoryName) return; // an ended shell keeps its last one
 	this->mDirectoryName = name;
 	emit this->directoryNameChanged();
+}
+
+QString TerminalItem::runningProgram() const {
+	if (!this->mPty.running()) return {};
+	const auto kind = programs::kindOf(this->mPty.foregroundPrograms(knownShells()));
+	return kind.isEmpty() && this->altScreen() ? QStringLiteral("fullscreen") : kind;
+}
+
+void TerminalItem::checkProgram() {
+	const auto kind = this->runningProgram();
+	if (kind.isEmpty() || kind == this->mProgramKind) {
+		this->mProgramDelay.stop();
+		this->setProgram(kind);
+	} else if (!this->mProgramDelay.isActive() || kind != this->mNextProgram) {
+		this->mNextProgram = kind;
+		this->mProgramDelay.start();
+	}
+}
+
+void TerminalItem::setProgram(const QString& kind) {
+	if (kind == this->mProgramKind) return;
+	this->mProgramKind = kind;
+	emit this->programChanged();
 }
 
 void TerminalItem::updatePlace(const QString& dir) {

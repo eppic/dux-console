@@ -49,6 +49,8 @@ add_library(dux-console-core STATIC
     src/notifier.hpp
     src/places.cpp
     src/places.hpp
+    src/programs.cpp
+    src/programs.hpp
     src/programstatus.cpp
     src/programstatus.hpp
     src/pty.cpp

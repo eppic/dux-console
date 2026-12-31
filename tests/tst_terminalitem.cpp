@@ -494,6 +494,26 @@ private slots:
 		QTRY_COMPARE_WITH_TIMEOUT(t->place(), QString("home"), 3000);
 	}
 
+	void knowsWhatKindOfProgramRuns() {
+		QTemporaryDir dir;
+		// Stand-ins under the names of the programs.
+		for (const char* name: {"nvim", "ssh", "other"}) QVERIFY(QFile::copy(QStandardPaths::findExecutable("sleep"), dir.filePath(name)));
+		auto t = make(QStringLiteral("cd '%1'; PATH=\"$PWD:$PATH\"; set -m; echo; nvim 2; echo; nvim 0.1; echo; other 1; echo; ssh 2; echo; "
+		                             "printf '\\033[?1049h'; other 2; printf '\\033[?1049l'; echo; sleep 9").arg(dir.path()));
+		QSignalSpy spy(t.get(), &TerminalItem::programChanged);
+		QCOMPARE(t->program(), QString());
+		QTRY_COMPARE_WITH_TIMEOUT(t->program(), QString("editor"), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->program(), QString(), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->program(), QString("remote"), 4000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->program(), QString("fullscreen"), 4000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->program(), QString(), 4000);
+		QVERIFY(spy.count() <= 6);
+
+		// Started right away, without any output.
+		auto silent = make("exec '" + dir.filePath("ssh") + "' 5");
+		QTRY_COMPARE_WITH_TIMEOUT(silent->program(), QString("remote"), 3000);
+	}
+
 	void noDirectoryAfterExit() {
 		auto t = make("exit 0");
 		QSignalSpy spy(t.get(), &TerminalItem::exited);

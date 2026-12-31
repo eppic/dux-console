@@ -177,6 +177,14 @@ private slots:
 		QCOMPARE(v.tabSwitch, QString("order"));
 	}
 
+	void programIcons() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.programIcons);
+		QVERIFY(ConsoleSettings::parse(R"({"programIcons": false})", v));
+		QVERIFY(!v.programIcons);
+		QVERIFY(v.folderIcons);
+	}
+
 	void folderIcons() {
 		ConsoleSettings::Values v;
 		QVERIFY(v.folderIcons);

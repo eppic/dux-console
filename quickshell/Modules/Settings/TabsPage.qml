@@ -41,6 +41,13 @@ SettingsPage {
             description: I18n.tr("Tabs and the window title show an icon for the home folder, downloads, projects and more", "setting description")
             keywords: I18n.tr("directory git xdg", "settings search keywords, space separated, add synonyms in your language")
         }
+
+        SwitchRow {
+            text: I18n.tr("Program Icons", "setting name")
+            settingKey: "programIcons"
+            description: I18n.tr("Show an icon for the running program instead: editors, SSH, system monitors, file managers, AI chatbots and full-screen programs", "setting description")
+            keywords: I18n.tr("vim claude htop command", "settings search keywords, space separated, add synonyms in your language")
+        }
     }
 
     SettingsCard {

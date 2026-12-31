@@ -19,6 +19,8 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include "programs.hpp"
+
 extern char** environ; // NOLINT
 
 namespace {
@@ -288,7 +290,7 @@ pid_t Pty::innermostShell(const std::function<bool(pid_t)>& isShell) const {
 	return this->mPid;
 }
 
-QStringList Pty::foregroundCommands() const {
+QList<Pty::Process> Pty::foregroundProcesses() const {
 	if (this->mFd < 0 || this->mPid <= 0) return {};
 	// With job control the shell hands the terminal to the job's process group; without it,
 	// commands stay in the shell's own group.
@@ -299,17 +301,35 @@ QStringList Pty::foregroundCommands() const {
 	for (const auto& entry: QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
 		bool ok = false;
 		const auto pid = static_cast<pid_t>(entry.toInt(&ok));
-		if (ok && pid != this->mPid && getpgid(pid) == group) pids.push_back(pid);
+		if (ok && getpgid(pid) == group) pids.push_back(pid);
 	}
 	std::sort(pids.begin(), pids.end());
 
-	QStringList names;
+	QList<Process> processes;
 	for (const auto pid: pids) {
 		QString name;
 		pid_t statGroup = 0;
-		if (readStat(pid, &name, &statGroup) && statGroup == group && !names.contains(name)) names.append(name);
+		if (readStat(pid, &name, &statGroup) && statGroup == group) processes.append({pid, name});
+	}
+	return processes;
+}
+
+QStringList Pty::foregroundCommands() const {
+	QStringList names;
+	for (const auto& process: this->foregroundProcesses()) {
+		if (process.pid != this->mPid && !names.contains(process.name)) names.append(process.name);
 	}
 	return names;
+}
+
+QList<QStringList> Pty::foregroundPrograms(const QStringList& shells) const {
+	QList<QStringList> found;
+	for (const auto& process: this->foregroundProcesses()) {
+		if (shells.contains(process.name)) continue;
+		QFile cmdline(QStringLiteral("/proc/%1/cmdline").arg(process.pid));
+		found.append(programs::namesOf(process.name, cmdline.open(QIODevice::ReadOnly) ? cmdline.readAll() : QByteArray()));
+	}
+	return found;
 }
 
 bool Pty::idleInForeground() const {
