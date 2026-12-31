@@ -4,6 +4,7 @@
 //@ pragma UseQApplication
 //@ pragma AppId io.github.eppic.dux-console
 //@ pragma RenderControl
+//@ pragma DiskCache
 
 import QtQuick
 import Quickshell
