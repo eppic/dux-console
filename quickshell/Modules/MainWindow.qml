@@ -25,6 +25,7 @@ FloatingWindow {
     readonly property var zoomLevels: [30, 50, 67, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400]
     // ListModel.get() bindings do not notice setProperty(), so the title is refreshed by hand.
     property string currentTitle: ""
+    property string currentPlace: ""
     readonly property bool focused: tabBand.Window.active
     // The tab in front rang while the window had no focus. Kept by hand like the title.
     property bool currentBell: false
@@ -42,6 +43,7 @@ FloatingWindow {
 
     function refreshTitle() {
         currentTitle = tabTitle(currentIndex);
+        currentPlace = tabs.get(currentIndex)?.place ?? "";
     }
 
     function refreshBell() {
@@ -679,7 +681,7 @@ FloatingWindow {
             tabInfo: (index, model) => ({
                         // Blank until the shell sets a title or its folder is known, so "Terminal" does not flash up on every new tab.
                         "title": model.customTitle || model.title || model.directory || (model.waited ? I18n.tr("Terminal", "tab title before the shell sets one") : ""),
-                        "icon": AppSettings.folderIcons ? PlaceIcons.iconFor(model.place) : "terminal",
+                        "icon": AppSettings.folderIcons ? PlaceIcons.iconFor(model.place) : "",
                         "marked": model.bell
                     })
             onActivated: index => window.selectTab(index)
@@ -760,9 +762,42 @@ FloatingWindow {
         anchors.right: parent.right
         visible: !window.showTabs
         controls: windowControls
-        // The same mark as on a tab.
-        title: (window.currentBell ? "\u2022 " : "") + window.title
         onCloseRequested: window.closeWindow()
+
+        // Instead of the header's own title, which has no icon beside it.
+        Row {
+            id: plainTitle
+
+            readonly property real maxWidth: Math.max(0, plainHeader.width - 2 * Math.max(plainHeader.edgeInset, plainHeader.buttonsReserve))
+
+            parent: plainHeader
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: plainHeader.verticalPadding + (Style.windowButtonSize - height) / 2
+            spacing: Style.spacingS
+            visible: !plainHeader.compositorDecorated
+
+            DIcon {
+                id: plainIcon
+
+                anchors.verticalCenter: parent.verticalCenter
+                name: PlaceIcons.iconFor(window.currentPlace)
+                size: Style.iconSizeMedium
+                color: Style.surfaceText
+                visible: AppSettings.folderIcons
+            }
+
+            StyledText {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, Math.max(0, plainTitle.maxWidth - (plainIcon.visible ? plainIcon.width + plainTitle.spacing : 0)))
+                // The same mark as on a tab.
+                text: (window.currentBell ? "\u2022 " : "") + window.title
+                color: Style.surfaceText
+                font.pixelSize: plainHeader.titleFontSize
+                font.weight: plainHeader.titleWeight
+                elide: Text.ElideRight
+                wrapMode: Text.NoWrap
+            }
+        }
 
         NewTabButton {
             side: "right"
@@ -861,6 +896,7 @@ FloatingWindow {
                     const i = window.indexOfTab(tabId);
                     if (i >= 0)
                         tabs.setProperty(i, "place", place);
+                    window.refreshTitle();
                 }
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onControlReleased: window.endTabCycle()

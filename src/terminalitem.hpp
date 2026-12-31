@@ -239,7 +239,7 @@ public:
 	// The visible screen as plain text, one line per row. For tests and tooling.
 	Q_INVOKABLE QString screenText() const;
 	Q_INVOKABLE QString selectedText() const;
-	// Working directory of the shell, empty if it is not running.
+	// Working directory of the shell, also of one started inside it; empty if it is not running.
 	Q_INVOKABLE QString currentDirectory() const;
 	[[nodiscard]] QString directoryName() const { return this->mDirectoryName; }
 	[[nodiscard]] QString place() const { return this->mPlace; }

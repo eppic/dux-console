@@ -38,7 +38,7 @@ SettingsPage {
         SwitchRow {
             text: I18n.tr("Folder Icons", "setting name")
             settingKey: "folderIcons"
-            description: I18n.tr("Tabs show an icon for the home folder, downloads, projects and more", "setting description")
+            description: I18n.tr("Tabs and the window title show an icon for the home folder, downloads, projects and more", "setting description")
             keywords: I18n.tr("directory git xdg", "settings search keywords, space separated, add synonyms in your language")
         }
     }

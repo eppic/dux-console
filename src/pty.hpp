@@ -43,6 +43,10 @@ public:
 
 	[[nodiscard]] bool running() const { return this->mPid > 0; }
 	[[nodiscard]] pid_t pid() const { return this->mPid; }
+	// The shell someone types in: the started one, or one started inside it (zsh in fish, nix-shell)
+	// as long as that has the terminal's foreground or runs a command there. `isShell` tells whether
+	// a process is a shell with a prompt.
+	[[nodiscard]] pid_t innermostShell(const std::function<bool(pid_t)>& isShell) const;
 	// True when the started program owns the terminal and has nothing running in the
 	// foreground: for a shell, that means it sits at its prompt.
 	[[nodiscard]] bool idleInForeground() const;

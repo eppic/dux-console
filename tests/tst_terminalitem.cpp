@@ -446,6 +446,34 @@ private slots:
 		QTRY_COMPARE_WITH_TIMEOUT(t->currentDirectory(), QString("/usr"), 3000);
 	}
 
+	// zsh or bash started by hand in another shell: the folder of the one that is typed in counts.
+	void followsAShellInsideTheShell_data() {
+		QTest::addColumn<QString>("shell");
+		QTest::newRow("bash") << "bash --norc";
+		QTest::newRow("bash with a startup file") << "bash --rcfile /dev/null";
+		QTest::newRow("zsh") << "zsh -f";
+		QTest::newRow("fish") << "fish --no-config";
+	}
+
+	void followsAShellInsideTheShell() {
+		QFETCH(QString, shell);
+		if (QStandardPaths::findExecutable(shell.section(' ', 0, 0)).isEmpty()) QSKIP("not installed");
+		auto t = make("cd /usr; set -m; " + shell + "; echo back; sleep 9");
+		QTRY_COMPARE_WITH_TIMEOUT(t->directoryName(), QString("usr"), 5000);
+		QTest::qWait(1000);
+		t->sendText("cd /etc\r");
+		QTRY_COMPARE_WITH_TIMEOUT(t->currentDirectory(), QString("/etc"), 5000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->place(), QString("system"), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->directoryName(), QString("etc"), 3000);
+		// While it runs a command, also one that is a script changing its own folder.
+		t->sendText("sh -c 'cd /tmp; echo run; sleep 2; :'\r");
+		QTRY_VERIFY_WITH_TIMEOUT(t->runningCommands().contains("sleep"), 3000);
+		QCOMPARE(t->currentDirectory(), QString("/etc"));
+		QTRY_VERIFY_WITH_TIMEOUT(!t->runningCommands().contains("sleep"), 5000);
+		t->sendText("exit\r");
+		QTRY_COMPARE_WITH_TIMEOUT(t->directoryName(), QString("usr"), 5000);
+	}
+
 	// The tab title for shells that set none: the last folder, "~" at home, updated after output.
 	void namesTheFolderAfterOutput() {
 		auto t = make("cd /usr/share && echo one && sleep 1 && cd && echo two && sleep 1 && cd / && echo three && sleep 5");

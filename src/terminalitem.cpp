@@ -217,6 +217,20 @@ bool isInteractiveShell(const QString& program, const QStringList& args) {
 	});
 }
 
+// The same for a running process. Programs like nix-shell name a startup file or say -i.
+bool isInteractiveShell(pid_t pid) {
+	const auto proc = QStringLiteral("/proc/%1/").arg(pid);
+	const auto program = QFileInfo(QFileInfo(proc + QStringLiteral("exe")).symLinkTarget()).fileName();
+	if (!knownShells().contains(program)) return false;
+	QFile file(proc + QStringLiteral("cmdline"));
+	if (!file.open(QFile::ReadOnly)) return false;
+	auto args = QString::fromLocal8Bit(file.readAll()).split(QChar('\0'));
+	args.removeFirst();
+	if (!args.isEmpty()) args.removeLast(); // it ends with a NUL
+	if (!args.isEmpty() && QStringList {"-i", "--rcfile", "--init-file"}.contains(args.first())) return !args.contains(QLatin1String("-c"));
+	return isInteractiveShell(program, args);
+}
+
 QString& shellIntegrationDir() {
 	static QString dir;
 	return dir;
@@ -1409,7 +1423,10 @@ QString TerminalItem::formatSelection(const GhosttySelection& selection) const {
 
 QString TerminalItem::currentDirectory() const {
 	if (!this->mPty.running()) return {};
-	return QFileInfo(QStringLiteral("/proc/%1/cwd").arg(this->mPty.pid())).symLinkTarget();
+	const auto directoryOf = [](pid_t pid) { return QFileInfo(QStringLiteral("/proc/%1/cwd").arg(pid)).symLinkTarget(); };
+	const auto shell = this->mPty.innermostShell([](pid_t pid) { return isInteractiveShell(pid); });
+	const auto dir = directoryOf(shell);
+	return dir.isEmpty() ? directoryOf(this->mPty.pid()) : dir; // another user's shell keeps its own to itself
 }
 
 bool TerminalItem::openDirectory() const {

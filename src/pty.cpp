@@ -241,7 +241,7 @@ void Pty::hangup() {
 namespace {
 
 // Reads the name and process group from /proc/<pid>/stat; the name may hold spaces and parentheses.
-bool readStat(pid_t pid, QString* name, pid_t* group) {
+bool readStat(pid_t pid, QString* name, pid_t* group, pid_t* parent = nullptr) {
 	QFile file(QStringLiteral("/proc/%1/stat").arg(pid));
 	if (!file.open(QIODevice::ReadOnly)) return false;
 	const auto stat = file.readAll();
@@ -253,10 +253,40 @@ bool readStat(pid_t pid, QString* name, pid_t* group) {
 	if (fields.size() < 3) return false;
 	*name = QString::fromUtf8(stat.mid(open + 1, close - open - 1));
 	*group = static_cast<pid_t>(fields.at(2).toInt());
+	if (parent) *parent = static_cast<pid_t>(fields.at(1).toInt());
 	return true;
 }
 
 } // namespace
+
+pid_t Pty::innermostShell(const std::function<bool(pid_t)>& isShell) const {
+	if (this->mFd < 0 || this->mPid <= 0) return this->mPid;
+	const pid_t group = tcgetpgrp(this->mFd);
+	if (group <= 0 || group == this->mPid) return this->mPid;
+
+	QString name;
+	pid_t unused = 0;
+	pid_t pid = group;
+	if (!readStat(pid, &name, &unused)) {
+		// The first command of a pipeline may be gone already; the others have the same parent.
+		pid = 0;
+		for (const auto& entry: QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+			bool ok = false;
+			const auto other = static_cast<pid_t>(entry.toInt(&ok));
+			if (ok && getpgid(other) == group) {
+				pid = other;
+				break;
+			}
+		}
+	}
+	while (pid > 1 && pid != this->mPid) {
+		if (isShell(pid)) return pid;
+		pid_t parent = 0;
+		if (!readStat(pid, &name, &unused, &parent)) break;
+		pid = parent;
+	}
+	return this->mPid;
+}
 
 QStringList Pty::foregroundCommands() const {
 	if (this->mFd < 0 || this->mPid <= 0) return {};

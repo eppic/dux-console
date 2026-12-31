@@ -72,7 +72,9 @@ const Places& standard() {
 		};
 		// Qt reads user-dirs.dirs for these.
 		using Paths = QStandardPaths;
-		add(QStringLiteral("desktop"), Paths::writableLocation(Paths::DesktopLocation));
+		const auto desktop = Paths::writableLocation(Paths::DesktopLocation);
+		// Without a desktop in the settings, a folder with the default name still is one.
+		add(QStringLiteral("desktop"), canonical(desktop) == p.home ? QDir::homePath() + QStringLiteral("/Desktop") : desktop);
 		add(QStringLiteral("documents"), Paths::writableLocation(Paths::DocumentsLocation));
 		add(QStringLiteral("downloads"), Paths::writableLocation(Paths::DownloadLocation));
 		add(QStringLiteral("music"), Paths::writableLocation(Paths::MusicLocation));
