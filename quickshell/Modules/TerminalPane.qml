@@ -77,10 +77,8 @@ TerminalView {
     function stepFind(older) {
         if (!findBar.opened)
             openFind();
-        else if (older)
-            findNext();
         else
-            findPrevious();
+            findBar.step(older);
     }
 
     TerminalScrollbar {

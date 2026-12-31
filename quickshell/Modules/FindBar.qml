@@ -67,6 +67,20 @@ Item {
             terminal.search(findField.text, caseButton.checked, wordButton.checked, regexButton.checked);
     }
 
+    // To the next (older) or previous (newer) match. Without any the bar shakes.
+    function step(older) {
+        if (queryTimer.running) // what was typed just now counts
+            query();
+        if (findField.text === "")
+            return;
+        if (terminal.searchInvalid || terminal.searchMatchCount === 0)
+            shake.shake();
+        else if (older)
+            terminal.findNext();
+        else
+            terminal.findPrevious();
+    }
+
     // settings.json "findBarPosition": a corner, or the middle of the top or bottom edge.
     readonly property string position: AppSettings.findBarPosition
     readonly property bool atBottom: position.startsWith("bottom")
@@ -88,10 +102,7 @@ Item {
             break;
         case Qt.Key_Return:
         case Qt.Key_Enter:
-            if (event.modifiers & Qt.ShiftModifier)
-                root.terminal.findPrevious();
-            else
-                root.terminal.findNext();
+            root.step(!(event.modifiers & Qt.ShiftModifier));
             break;
         }
         event.accepted = true;
@@ -125,6 +136,9 @@ Item {
         height: Style.buttonHeightS + Style.spacingXS * 2
         radius: Style.fullRadius(width, height)
         color: Style.foregroundColor(Style.chipSurface, true)
+        transform: DShake {
+            id: shake
+        }
 
         Loader {
             anchors.fill: parent
