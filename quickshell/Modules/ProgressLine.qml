@@ -18,9 +18,8 @@ DLinearProgress {
     // Without motion a full line stands for "busy", and for a state that came without a percentage.
     indeterminate: busy && !Style.motionOff
     value: percent < 0 ? 1 : percent / 100
-    // The accent color is for work that goes on as planned.
-    color: progressState === "normal" ? Style.primary : Style.withAlpha(Style.primary, 0.55)
-    trackColor: Style.withAlpha(Style.primary, 0.15) // clearly fainter than both
+    color: progressState === "error" ? Style.error : progressState === "paused" ? Style.withAlpha(Style.primary, 0.55) : Style.primary
+    trackColor: Style.withAlpha(progressState === "error" ? Style.error : Style.primary, 0.15) // clearly fainter than all of them
     thickness: 3
     gapSize: Style.spacingXXS
     showStopIndicator: false
