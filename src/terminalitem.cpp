@@ -46,6 +46,7 @@ constexpr int BellIntervalMs = 100;
 // A shell that fails within this time never came up (Ghostty: 250 ms; the end is noticed up to 200 ms late).
 constexpr int ShellFailureMs = 450;
 constexpr int FileNamesMs = 1000;     // how long a name in the text counts as a file, or not, without looking
+constexpr int AttentionDelayMs = 500;
 constexpr int ProgressTimeoutMs = 15000; // without a new report the program is taken for gone, like Ghostty does
 constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
 // Set on a window once it was shown: terminals added to it later start right away.
@@ -294,6 +295,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_BELL, callback(&TerminalItem::cbBell));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, callback(&TerminalItem::cbSemanticPrompt));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, callback(&TerminalItem::cbNotification));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, callback(&TerminalItem::cbProgramStatus));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, callback(&TerminalItem::cbProgress));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callback(&TerminalItem::cbTitleChanged));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SIZE, callback(&TerminalItem::cbSize));
@@ -333,6 +335,13 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->mHoldTimeout.setSingleShot(true);
 	this->mHoldTimeout.setInterval(HoldTimeoutMs);
 	QObject::connect(&this->mHoldTimeout, &QTimer::timeout, this, &TerminalItem::onHoldTimeout);
+	this->mAttention.setSingleShot(true);
+	this->mAttention.setInterval(AttentionDelayMs);
+	QObject::connect(&this->mAttention, &QTimer::timeout, this, [this] {
+		if (this->mStatus.attention.isEmpty() || this->mStatus.serial <= this->mStatusTold) return;
+		this->mStatusTold = this->mStatus.serial;
+		emit this->attentionRequested(this->mStatus.attention, this->mStatus.kind, this->mStatus.text);
+	});
 	this->mProgressTimeout.setSingleShot(true);
 	this->mProgressTimeout.setInterval(ProgressTimeoutMs);
 	QObject::connect(&this->mProgressTimeout, &QTimer::timeout, this, [this] { this->setProgress({GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE, -1}); });
@@ -899,7 +908,9 @@ void TerminalItem::onPtyFinished(int code) {
 	{
 		const auto lock = this->lockTerminal();
 		this->mNewProgress.reset();
+		this->mStatusRecords.programsGone();
 	}
+	this->takeProgramStatus();
 	this->setProgress({GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE, -1});
 	emit this->runningChanged();
 	this->mExitCode = code;
@@ -1096,6 +1107,34 @@ void TerminalItem::cbProgress(GhosttyTerminal /*terminal*/, void* user, const Gh
 	}, Qt::QueuedConnection);
 }
 
+void TerminalItem::cbProgramStatus(GhosttyTerminal /*terminal*/, void* user, const GhosttyTerminalProgramStatus* report) {
+	auto* self = static_cast<TerminalItem*>(user);
+	const auto text = [](const GhosttyString& s) { return QString::fromUtf8(reinterpret_cast<const char*>(s.ptr), static_cast<qsizetype>(s.len)); };
+	const auto lock = self->lockTerminal();
+	self->mStatusRecords.apply({report->state, report->kind, report->progress, text(report->id), text(report->title), text(report->message)});
+	self->statusRecordsChanged();
+}
+
+// Tells the UI thread once, however many reports come until it looks.
+void TerminalItem::statusRecordsChanged() {
+	const auto lock = this->lockTerminal();
+	if (std::exchange(this->mStatusPending, true)) return;
+	QMetaObject::invokeMethod(this, &TerminalItem::takeProgramStatus, Qt::QueuedConnection);
+}
+
+void TerminalItem::takeProgramStatus() {
+	ProgramStatus::Summary status;
+	{
+		const auto lock = this->lockTerminal();
+		this->mStatusPending = false;
+		status = this->mStatusRecords.summary();
+	}
+	if (status == this->mStatus) return;
+	this->mStatus = status;
+	if (!status.attention.isEmpty() && status.serial > this->mStatusTold && !this->mAttention.isActive()) this->mAttention.start();
+	emit this->programStatusChanged();
+}
+
 void TerminalItem::setProgress(const GhosttyTerminalProgressReport& report) {
 	QString state;
 	int progress = report.progress < 0 ? -1 : std::min<int>(report.progress, 100);
@@ -1148,11 +1187,15 @@ void TerminalItem::cbSemanticPrompt(GhosttyTerminal /*terminal*/, void* user, co
 		const auto seconds = static_cast<qreal>(self->mCommandTime.elapsed()) / 1000;
 		const int code = event->has_exit_code ? event->exit_code : -1;
 		self->mCommandTime.invalidate();
-		QMetaObject::invokeMethod(self, [self, command = self->mCommandLine, code, seconds] {
-			emit self->commandFinished(command, code, seconds);
+		const auto status = self->mStatusRecords.summary();
+		const bool reported = status.fresh && status.attention != QLatin1String("blocked");
+		QMetaObject::invokeMethod(self, [self, command = self->mCommandLine, code, seconds, reported] {
+			emit self->commandFinished(command, code, seconds, reported);
 		}, Qt::QueuedConnection);
 	} else if (event->kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_START && event->prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY) {
 		self->mCommandTime.invalidate(); // its end was never reported
+		self->mStatusRecords.programsGone();
+		self->statusRecordsChanged();
 	}
 }
 

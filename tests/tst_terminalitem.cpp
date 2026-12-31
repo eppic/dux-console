@@ -947,6 +947,50 @@ private slots:
 		QTRY_COMPARE_WITH_TIMEOUT(t->progress(), 77, 1000);
 	}
 
+	// ---- program status (OSC 7501) ----
+
+	void programsReportTheirStatus() {
+		// "QXBwbHk/" is "Apply?"
+		auto t = make("s() { printf '\\033]7501;%s\\033\\\\' \"$1\"; }; s state=working:progress=40; read x; s state=blocked:kind=permission:msg=QXBwbHk/; "
+		              "s state=blocked:kind=permission:msg=QXBwbHk/; read x; s state=working; read x; s state=done; sleep 5");
+		QSignalSpy attention(t.get(), &TerminalItem::attentionRequested);
+		QTRY_VERIFY_WITH_TIMEOUT(t->statusWorking(), 3000);
+		QCOMPARE(t->statusProgress(), 40);
+		t->sendText("\n");
+		QTRY_COMPARE_WITH_TIMEOUT(attention.count(), 1, 3000);
+		QCOMPARE(attention[0], (QVariantList {"blocked", "permission", "Apply?"}));
+		QVERIFY(t->statusFresh());
+		QVERIFY(!t->statusWorking());
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->statusWorking(), 3000);
+		QCOMPARE(t->statusAttention(), QString());
+		QCOMPARE(t->statusProgress(), -1);
+		t->sendText("\n");
+		QTRY_COMPARE_WITH_TIMEOUT(attention.count(), 2, 3000);
+		QCOMPARE(attention[1][0].toString(), QString("done"));
+	}
+
+	void programsThatGoOnBySoonAreNotTold() {
+		auto t = make("printf '\\033]7501;state=blocked\\a'; sleep 0.1; printf '\\033]7501;state=working\\a'; sleep 5");
+		QSignalSpy attention(t.get(), &TerminalItem::attentionRequested);
+		QTRY_VERIFY_WITH_TIMEOUT(t->statusWorking(), 3000);
+		QTest::qWait(700);
+		QCOMPARE(attention.count(), 0);
+	}
+
+	void aShellPromptEndsTheWork() {
+		auto t = make("printf '\\033]7501;state=working\\a\\033]7501;state=error:id=a\\a'; read x; printf '\\033]133;A\\a$ '; sleep 5");
+		QTRY_VERIFY_WITH_TIMEOUT(t->statusWorking(), 3000);
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(!t->statusWorking(), 3000);
+		QCOMPARE(t->statusAttention(), QString("error"));
+	}
+
+	void answersWhetherItKnowsProgramStatus() {
+		auto t = make("stty raw -echo; printf '\\033]7501;?\\033\\\\'; head -c 20 | tr -d '\\033'; sleep 5", 800, 200);
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("]7501;?:states="), 3000);
+	}
+
 	// ---- password prompts ----
 
 	void passwordPromptsAreNoticed() {

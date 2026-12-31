@@ -8,7 +8,8 @@ Item {
     id: root
 
     required property Item strip // the DTabStrip
-    required property var tabs   // its model, with the roles progressState and progress
+    required property var tabs   // its model, with the roles progressState and progress (OSC 9;4),
+                                 // working and workProgress (OSC 7501)
 
     readonly property Item view: strip.children.find(child => child.contentX !== undefined) ?? null
 
@@ -33,6 +34,9 @@ Item {
             required property int index
             required property string progressState
             required property int progress
+            required property bool working
+            required property int workProgress
+            readonly property bool own: progressState !== ""
             // Stays the same when tabs are moved.
             property Item tab: null
 
@@ -42,6 +46,7 @@ Item {
             }
 
             onProgressStateChanged: attach()
+            onWorkingChanged: attach()
             Component.onCompleted: attach()
 
             ProgressLine {
@@ -50,8 +55,8 @@ Item {
                 y: root.strip.contentHeight - height - Style.spacingXXS
                 width: Math.max(0, parent.width - Style.spacingM * 2)
                 visible: shown && slot.tab !== null && !slot.tab.current
-                progressState: slot.progressState
-                percent: slot.progress
+                progressState: slot.own ? slot.progressState : !slot.working ? "" : slot.workProgress < 0 ? "busy" : "normal"
+                percent: slot.own ? slot.progress : slot.workProgress
             }
         }
     }

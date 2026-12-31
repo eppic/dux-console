@@ -16,6 +16,7 @@
 #include <vector>
 #include <ghostty/vt.h>
 
+#include "programstatus.hpp"
 #include "pty.hpp"
 
 // A terminal screen: libghostty-vt for the emulation, a Pty for the shell,
@@ -33,6 +34,13 @@ class TerminalItem: public QQuickPaintedItem {
 	// "busy", which has no percentage. The others have one, 0 to 100, or -1 if the program sent none.
 	Q_PROPERTY(QString progressState READ progressState NOTIFY progressChanged)
 	Q_PROPERTY(int progress READ progress NOTIFY progressChanged)
+	// What programs say they are doing (OSC 7501), see ProgramStatus::Summary: whether something works
+	// on its own, how far it is (-1 if not known), and why the user should look, if so.
+	Q_PROPERTY(bool statusWorking READ statusWorking NOTIFY programStatusChanged)
+	Q_PROPERTY(int statusProgress READ statusProgress NOTIFY programStatusChanged)
+	Q_PROPERTY(QString statusAttention READ statusAttention NOTIFY programStatusChanged)
+	// It has a text and is of the command that runs or ran last: other ways to tell the same are doubles.
+	Q_PROPERTY(bool statusFresh READ statusFresh NOTIFY programStatusChanged)
 	Q_PROPERTY(bool cursorBlink READ cursorBlink WRITE setCursorBlink NOTIFY cursorBlinkChanged)
 	Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY scrollbackLinesChanged)
 	// Megabytes of history kept at most, counted uncompressed; 0 means no limit. Works next to
@@ -143,6 +151,10 @@ public:
 	void setPasswordLock(bool v);
 	[[nodiscard]] QString progressState() const { return this->mProgressState; }
 	[[nodiscard]] int progress() const { return this->mProgress; }
+	[[nodiscard]] bool statusWorking() const { return this->mStatus.working; }
+	[[nodiscard]] int statusProgress() const { return this->mStatus.progress; }
+	[[nodiscard]] QString statusAttention() const { return this->mStatus.attention; }
+	[[nodiscard]] bool statusFresh() const { return this->mStatus.fresh; }
 	[[nodiscard]] bool passwordInput() const { return this->mPty.passwordInput(); }
 	[[nodiscard]] int scrollbackLines() const { return this->mScrollbackMax; }
 	void setScrollbackLines(int v);
@@ -268,6 +280,9 @@ signals:
 	void passwordLockChanged();
 	void passwordInputChanged();
 	void progressChanged();
+	void programStatusChanged();
+	// A program waits for the user, is done or failed (`statusAttention`), at most twice a second.
+	void attentionRequested(const QString& state, const QString& kind, const QString& text);
 	void scrollbackLinesChanged();
 	void scrollbackMemoryChanged();
 	void paddingChanged();
@@ -305,7 +320,8 @@ signals:
 	void bell();
 	// A command typed at the shell's prompt ended after `seconds`, in a shell that marks its commands
 	// (OSC 133). The exit code is -1 if the shell did not tell it, `commandLine` may be empty.
-	void commandFinished(const QString& commandLine, int exitCode, qreal seconds);
+	// `reported`: the program told its result itself (see statusFresh).
+	void commandFinished(const QString& commandLine, int exitCode, qreal seconds, bool reported);
 	// The program asks for a desktop notification (OSC 9, OSC 777). The title may be empty.
 	void notificationRequested(const QString& title, const QString& body);
 	// Nothing was pasted: the text could run commands on its own. pasteAnyway() does it after all.
@@ -341,6 +357,9 @@ private:
 	static void cbBell(GhosttyTerminal terminal, void* user);
 	static void cbProgress(GhosttyTerminal terminal, void* user, const GhosttyTerminalProgressReport* report);
 	void setProgress(const GhosttyTerminalProgressReport& report);
+	static void cbProgramStatus(GhosttyTerminal terminal, void* user, const GhosttyTerminalProgramStatus* report);
+	void statusRecordsChanged(); // any thread
+	void takeProgramStatus();
 	static void cbNotification(GhosttyTerminal terminal, void* user, const GhosttyTerminalDesktopNotification* notification);
 	static void cbSemanticPrompt(GhosttyTerminal terminal, void* user, const GhosttyTerminalSemanticPrompt* event);
 	static void cbTitleChanged(GhosttyTerminal terminal, void* user);
@@ -635,6 +654,11 @@ private:
 	std::optional<GhosttyTerminalProgressReport> mNewProgress;
 	QString mProgressState;
 	int mProgress = -1;
+	ProgramStatus mStatusRecords;  // under the terminal's lock, like the next one
+	bool mStatusPending = false;   // the UI thread was told to look at the records
+	ProgramStatus::Summary mStatus; // as the UI thread last saw it
+	quint64 mStatusTold = 0;       // the serial of the last attentionRequested
+	QTimer mAttention;             // waits a moment: a program may go on by itself
 	QTimer mProgressTimeout; // takes away what a program left behind
 	bool mZoomWheel = true;
 	bool mPasteProtection = true;

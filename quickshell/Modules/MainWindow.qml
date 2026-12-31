@@ -108,6 +108,8 @@ FloatingWindow {
             "bell": false,
             "progressState": "",
             "progress": -1,
+            "working": false,
+            "workProgress": -1,
             "directory": "",
             "cwd": cwd,
             "argsJson": command?.length > 0 ? JSON.stringify(command) : ""
@@ -320,7 +322,10 @@ FloatingWindow {
 
     // settings.json "commandNotify" and "commandNotifyAfter": a command that took a while ended in a
     // tab that is not looked at. Marks the tab like the bell does and sends a notification.
-    function commandFinished(id, commandLine, exitCode, seconds) {
+    // `reported`: the program sent its own result, which programAttention() shows.
+    function commandFinished(id, commandLine, exitCode, seconds, reported) {
+        if (reported && AppSettings.programNotify)
+            return;
         if (!AppSettings.commandNotify || seconds < AppSettings.commandNotifyAfter || !markUnseen(id))
             return;
         const time = durationText(seconds);
@@ -332,6 +337,26 @@ FloatingWindow {
     function programNotification(id, title, body) {
         if (AppSettings.programNotify && markUnseen(id))
             Notifier.showProgram(id, title || tabTitle(indexOfTab(id)) || "Console", body);
+    }
+
+    // settings.json "programNotify" too: a program reported that it waits for the user, is done or
+    // failed (OSC 7501).
+    function programAttention(id, state, kind, text) {
+        if (!AppSettings.programNotify || !markUnseen(id))
+            return;
+        let summary = I18n.tr("Waiting for you", "notification title, a program cannot go on");
+        if (state === "done")
+            summary = I18n.tr("Finished", "notification title, a program is done");
+        else if (state === "error")
+            summary = I18n.tr("Failed", "notification title, a program stopped with an error");
+        else if (kind === "permission")
+            summary = I18n.tr("Waiting for your approval", "notification title, a program cannot go on");
+        else if (kind === "question")
+            summary = I18n.tr("Waiting for your answer", "notification title, a program cannot go on");
+        else if (kind === "auth")
+            summary = I18n.tr("Waiting for your login", "notification title, a program needs a password or the like");
+        // The tab's name last: it tells which terminal says this.
+        Notifier.showStatus(id, summary, [text, tabTitle(indexOfTab(id))].filter(line => line).join("\n"));
     }
 
     // A program asks for a password. In a tab that is not looked at this counts as a bell;
@@ -849,13 +874,27 @@ FloatingWindow {
                 // Not for programs that only turn the echo off for a moment.
                 Timer {
                     interval: 500
-                    running: passwordInput
+                    running: passwordInput && !(statusAttention === "blocked" && AppSettings.programNotify) // says it already
                     onTriggered: window.passwordPrompt(tabId)
                 }
 
                 onPasteHeld: text => window.confirmPaste(tabId, text)
-                onNotificationRequested: (title, body) => window.programNotification(tabId, title, body)
-                onCommandFinished: (commandLine, exitCode, seconds) => window.commandFinished(tabId, commandLine, exitCode, seconds)
+                // A program that reports its status may send the same as a notification.
+                onNotificationRequested: (title, body) => {
+                    if (!statusFresh)
+                        window.programNotification(tabId, title, body);
+                }
+                onProgramStatusChanged: {
+                    if (statusAttention === "")
+                        Notifier.closeStatus(tabId);
+                    const i = window.indexOfTab(tabId);
+                    if (i < 0)
+                        return;
+                    tabs.setProperty(i, "workProgress", statusProgress);
+                    tabs.setProperty(i, "working", statusWorking);
+                }
+                onAttentionRequested: (state, kind, text) => window.programAttention(tabId, state, kind, text)
+                onCommandFinished: (commandLine, exitCode, seconds, reported) => window.commandFinished(tabId, commandLine, exitCode, seconds, reported)
                 sharedZoom: window.zoom
                 // Shown in the tab on screen, also when a program in another one copied.
                 onCopied: window.currentPane?.showCopied()

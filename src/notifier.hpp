@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -25,6 +26,10 @@ public:
 	// A program waits for a password; taken away again once it does not.
 	Q_INVOKABLE void showPassword(int tabId, const QString& summary, const QString& body);
 	Q_INVOKABLE void closePassword(int tabId);
+	// A program reported that it waits, is done or failed. Takes the place of what the tab's programs
+	// sent in the last moment, which then says the same, if `body` has something to tell.
+	Q_INVOKABLE void showStatus(int tabId, const QString& summary, const QString& body);
+	Q_INVOKABLE void closeStatus(int tabId);
 	// Takes all notifications of a tab away.
 	Q_INVOKABLE void close(int tabId);
 
@@ -45,8 +50,9 @@ private:
 	};
 	struct Entry {
 		int tabId = 0;
-		QString key;    // one with the same key replaces it; empty for commands, PasswordKey for passwords
+		QString key;    // one with the same key replaces it; empty for commands, PasswordKey for passwords, StatusKey
 		int number = 0; // counts up, to find the oldest
+		qint64 time = 0; // in ms, of mClock
 	};
 	struct Flow {
 		QTimer* pause = nullptr; // runs for a second after each one shown
@@ -63,4 +69,5 @@ private:
 	QHash<uint, QString> mTokens; // arrive before the click they belong to
 	QHash<int, Flow> mFlows;      // by tab
 	int mNextNumber = 1;
+	QElapsedTimer mClock;
 };

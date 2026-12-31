@@ -16,19 +16,27 @@ const auto Path = QStringLiteral("/org/freedesktop/Notifications");
 const auto Interface = QStringLiteral("org.freedesktop.Notifications");
 const auto AppId = QStringLiteral("io.github.eppic.dux-console");
 const auto PasswordKey = QStringLiteral("password"); // those of programs contain a line break
+const auto StatusKey = QStringLiteral("status");
+constexpr int DoubleMs = 2000;
 constexpr int MaxSummary = 100;
 constexpr int MaxBody = 300;
 constexpr int MaxPerTab = 20;
 constexpr int PauseMs = 1000;
 
+// Characters that change the direction of the text around them.
+bool turnsText(QChar c) {
+	return c == QChar(0x061c) || c == QChar(0x200e) || c == QChar(0x200f) || (c >= QChar(0x202a) && c <= QChar(0x202e)) || (c >= QChar(0x2066) && c <= QChar(0x2069));
+}
+
 // Without control characters but line breaks, and not longer than `max`.
 QString printable(QString text, int max) {
-	text.removeIf([](QChar c) { return c.category() == QChar::Other_Control && c != '\n'; });
+	text.removeIf([](QChar c) { return (c.category() == QChar::Other_Control && c != '\n') || turnsText(c); });
 	return text.size() > max ? text.left(max - 1) + QChar(0x2026) : text;
 }
 } // namespace
 
 Notifier::Notifier(QObject* parent): QObject(parent) {
+	this->mClock.start();
 	auto bus = QDBusConnection::sessionBus();
 	if (!bus.isConnected()) return;
 	bus.connect(Service, Path, Interface, QStringLiteral("ActionInvoked"), this, SLOT(onActionInvoked(uint, QString)));
@@ -47,6 +55,19 @@ void Notifier::showPassword(int tabId, const QString& summary, const QString& bo
 
 void Notifier::closePassword(int tabId) {
 	this->closeWhere([&](const Entry& e) { return e.tabId == tabId && e.key == PasswordKey; });
+}
+
+void Notifier::showStatus(int tabId, const QString& summary, const QString& body) {
+	if (!body.isEmpty()) {
+		if (const auto flow = this->mFlows.find(tabId); flow != this->mFlows.end()) flow->waiting.reset();
+		const auto since = this->mClock.elapsed() - DoubleMs;
+		this->closeWhere([&](const Entry& e) { return e.tabId == tabId && e.key.contains('\n') && e.time >= since; });
+	}
+	this->send(tabId, StatusKey, {summary, body});
+}
+
+void Notifier::closeStatus(int tabId) {
+	this->closeWhere([&](const Entry& e) { return e.tabId == tabId && e.key == StatusKey; });
 }
 
 void Notifier::showProgram(int tabId, const QString& summary, const QString& body) {
@@ -88,7 +109,7 @@ void Notifier::send(int tabId, const QString& key, const Text& text) {
 	call << QStringLiteral("Console") << replaces << AppId << printable(text.summary, MaxSummary) << printable(text.body, MaxBody).toHtmlEscaped()
 	     << QStringList {QStringLiteral("default"), QStringLiteral("Open")} << hints << -1;
 
-	const Entry entry {tabId, key, this->mNextNumber++};
+	const Entry entry {tabId, key, this->mNextNumber++, this->mClock.elapsed()};
 	this->mCalls[entry.number] = entry;
 	auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(call), this);
 	QObject::connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher, entry] {

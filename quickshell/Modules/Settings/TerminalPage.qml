@@ -90,7 +90,7 @@ SettingsPage {
         SwitchRow {
             text: I18n.tr("Program Notifications", "setting name")
             settingKey: "programNotify"
-            description: I18n.tr("Messages that programs send, also over SSH, from a tab you are not looking at", "setting description")
+            description: I18n.tr("Messages that programs send, also over SSH, and when one waits for you, is done or failed, from a tab you are not looking at", "setting description")
             keywords: I18n.tr("notification message desktop osc", "settings search keywords, space separated, add synonyms in your language")
         }
 

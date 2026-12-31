@@ -96,6 +96,21 @@ private slots:
 		QTRY_COMPARE(this->mServer.closed, QList<uint> {7});
 	}
 
+	void aStatusTakesThePlaceOfItsDouble() {
+		Notifier notifier;
+		notifier.showProgram(1, "agent", "needs you");
+		notifier.showProgram(2, "other tab", "");
+		QTRY_COMPARE(this->mServer.shown.size(), 2);
+		QTest::qWait(100);
+		notifier.showStatus(1, "Waiting", "Apply\u202e?");
+		QTRY_COMPARE(this->mServer.closed, QList<uint> {7});
+		QTRY_COMPARE(this->mServer.shown.size(), 3);
+		QCOMPARE(this->mServer.shown[2], QString("0|Waiting|Apply?"));
+		QTest::qWait(100);
+		notifier.closeStatus(1);
+		QTRY_COMPARE(this->mServer.closed, (QList<uint> {7, 9}));
+	}
+
 	void passwordNotificationsGoAlone() {
 		Notifier notifier;
 		notifier.showCommand(1, "command", "");
