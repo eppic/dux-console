@@ -46,6 +46,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString findBarPosition READ findBarPosition NOTIFY changed)
 	Q_PROPERTY(QString allAction READ allAction NOTIFY changed)
 	Q_PROPERTY(QString linkClick READ linkClick NOTIFY changed)
+	Q_PROPERTY(QString middleClick READ middleClick NOTIFY changed)
 	Q_PROPERTY(QString mouseShiftCapture READ mouseShiftCapture NOTIFY changed)
 	Q_PROPERTY(QString programClipboard READ programClipboard NOTIFY changed)
 	Q_PROPERTY(QString zoomScope READ zoomScope NOTIFY changed)
@@ -110,6 +111,7 @@ public:
 		QString findBarPosition = QStringLiteral("topRight");
 		QString allAction = QStringLiteral("selectAndCopy"); // selectAndCopy | select: what "all" in the menu and its key do
 		QString linkClick = QStringLiteral("ctrl"); // ctrl | click | off: how a link is opened
+		QString middleClick = QStringLiteral("paste"); // paste | scroll: paste the selection or scroll as in a browser
 		QString mouseShiftCapture = QStringLiteral("app"); // app | never: whether an app may ask for the mouse with Shift held
 		QString programClipboard = QStringLiteral("write"); // write | readWrite | off: what programs may do with the clipboard (OSC 52)
 		QString zoomScope = QStringLiteral("tab"); // tab | window | all: what zooming changes; it starts at fontSize
@@ -173,6 +175,7 @@ public:
 	[[nodiscard]] QString findBarPosition() const { return this->mValues.findBarPosition; }
 	[[nodiscard]] QString allAction() const { return this->mValues.allAction; }
 	[[nodiscard]] QString linkClick() const { return this->mValues.linkClick; }
+	[[nodiscard]] QString middleClick() const { return this->mValues.middleClick; }
 	[[nodiscard]] QString mouseShiftCapture() const { return this->mValues.mouseShiftCapture; }
 	[[nodiscard]] QString programClipboard() const { return this->mValues.programClipboard; }
 	[[nodiscard]] QString zoomScope() const { return this->mValues.zoomScope; }

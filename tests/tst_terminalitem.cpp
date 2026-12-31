@@ -1551,6 +1551,97 @@ private slots:
 		QCOMPARE(catcher.urls.size(), 1);
 	}
 
+	void middleClickScrollsTowardsThePointer() {
+		auto t = make("seq 500; sleep 9");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("500"), 3000);
+		const QPointF start(200, 160);
+		mouse(t.get(), QEvent::MouseButtonPress, start, Qt::MiddleButton);
+		QVERIFY(!t->middleScrolling()); // pastes by default
+		mouse(t.get(), QEvent::MouseButtonRelease, start, Qt::MiddleButton);
+		t->setMiddleClick("scroll");
+
+		// A click leaves it on.
+		mouse(t.get(), QEvent::MouseButtonPress, start, Qt::MiddleButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, start, Qt::MiddleButton);
+		QVERIFY(t->middleScrolling());
+		QCOMPARE(t->scrollOrigin(), start);
+		QCOMPARE(t->cursor().shape(), Qt::SizeVerCursor);
+		hover(t.get(), start + QPointF(100, 10)); // still too close
+		QTest::qWait(150);
+		QCOMPARE(t->scrollOffset(), 0);
+		hover(t.get(), start - QPointF(0, 140));
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollOffset() > 5, 3000);
+		hover(t.get(), start + QPointF(0, 140));
+		QTRY_COMPARE_WITH_TIMEOUT(t->scrollOffset(), 0, 5000);
+
+		// The click that ends it does nothing else.
+		click(t.get(), start);
+		QVERIFY(!t->middleScrolling());
+		QVERIFY(!t->hasSelection());
+		QVERIFY(t->cursor().shape() != Qt::SizeVerCursor);
+
+		// Dragged with the button down, it ends when the button is let go.
+		mouse(t.get(), QEvent::MouseButtonPress, start, Qt::MiddleButton);
+		mouse(t.get(), QEvent::MouseMove, start - QPointF(0, 140), Qt::MiddleButton);
+		QTRY_VERIFY_WITH_TIMEOUT(t->scrollOffset() > 5, 3000);
+		mouse(t.get(), QEvent::MouseButtonRelease, start - QPointF(0, 140), Qt::MiddleButton);
+		QVERIFY(!t->middleScrolling());
+
+		mouse(t.get(), QEvent::MouseButtonPress, start, Qt::MiddleButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, start, Qt::MiddleButton);
+		wheel(t.get(), 120);
+		QVERIFY(!t->middleScrolling());
+	}
+
+	void keysEndMiddleScrolling() {
+		auto t = make("seq 200; stty -icanon -echo; head -c1 | od -An -tx1; sleep 9");
+		t->setMiddleClick("scroll");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("200"), 3000);
+		const QPointF start(200, 160);
+		for (const int k: {Qt::Key_Escape, Qt::Key_A}) {
+			mouse(t.get(), QEvent::MouseButtonPress, start, Qt::MiddleButton);
+			mouse(t.get(), QEvent::MouseButtonRelease, start, Qt::MiddleButton);
+			QVERIFY(t->middleScrolling());
+			key(t.get(), k, Qt::NoModifier, k == Qt::Key_A ? "a" : "\x1b");
+			QVERIFY(!t->middleScrolling());
+		}
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains(" 61"), 3000); // only the a arrived
+	}
+
+	void middleClickInFullScreenProgramsDoesNotScroll() {
+		auto t = make("seq 200; printf '\\033[?1049hfull'; sleep 9");
+		t->setMiddleClick("scroll");
+		QTRY_VERIFY_WITH_TIMEOUT(t->altScreen() && t->screenText().contains("full"), 3000);
+		QSignalSpy scrolling(t.get(), &TerminalItem::middleScrollingChanged);
+		mouse(t.get(), QEvent::MouseButtonPress, {200, 160}, Qt::MiddleButton);
+		mouse(t.get(), QEvent::MouseButtonRelease, {200, 160}, Qt::MiddleButton);
+		QCOMPARE(scrolling.count(), 0);
+	}
+
+	void middleClickOpensLinks() {
+		UrlCatcher catcher({"https"});
+		auto t = make("seq 200; echo see https://example.org/a now; sleep 9");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("now"), 3000);
+		const auto middleClick = [&t](const QString& text) {
+			mouse(t.get(), QEvent::MouseButtonPress, textAt(t.get(), text), Qt::MiddleButton);
+			mouse(t.get(), QEvent::MouseButtonRelease, textAt(t.get(), text), Qt::MiddleButton);
+		};
+		middleClick("example");
+		QCOMPARE(catcher.urls.size(), 0); // pastes by default
+		t->setMiddleClick("scroll");
+		middleClick("example");
+		QCOMPARE(catcher.urls, QList<QUrl> {QUrl("https://example.org/a")});
+		QVERIFY(!t->middleScrolling());
+		middleClick("now");
+		QVERIFY(t->middleScrolling());
+		middleClick("example"); // ends it
+		QVERIFY(!t->middleScrolling());
+		QCOMPARE(catcher.urls.size(), 1);
+		t->setLinkClick("off");
+		middleClick("example");
+		QVERIFY(t->middleScrolling());
+	}
+
 	void linkClickSettingChangesHowLinksOpen() {
 		UrlCatcher catcher({"https"});
 		auto t = make("printf 'a https://example.org/one b https://example.org/two c\\n'; sleep 5");

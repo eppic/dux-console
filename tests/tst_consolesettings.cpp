@@ -177,6 +177,15 @@ private slots:
 		QCOMPARE(v.tabSwitch, QString("order"));
 	}
 
+	void middleClickModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.middleClick, QString("paste"));
+		QVERIFY(ConsoleSettings::parse(R"({"middleClick": "scroll"})", v));
+		QCOMPARE(v.middleClick, QString("scroll"));
+		QVERIFY(ConsoleSettings::parse(R"({"middleClick": "zoom"})", v));
+		QCOMPARE(v.middleClick, QString("paste"));
+	}
+
 	void linkClickModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.linkClick, QString("ctrl"));

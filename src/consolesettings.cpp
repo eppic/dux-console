@@ -201,6 +201,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("findBarPosition", {"topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"}, v.findBarPosition);
 	r.choice("allAction", {"selectAndCopy", "select"}, v.allAction);
 	r.choice("linkClick", {"ctrl", "click", "off"}, v.linkClick);
+	r.choice("middleClick", {"paste", "scroll"}, v.middleClick);
 	r.choice("mouseShiftCapture", {"app", "never"}, v.mouseShiftCapture);
 	r.choice("programClipboard", {"write", "readWrite", "off"}, v.programClipboard);
 	r.choice("zoomScope", {"tab", "window", "all"}, v.zoomScope);
@@ -327,6 +328,7 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"findBarPosition", v.findBarPosition},
 	    {"allAction", v.allAction},
 	    {"linkClick", v.linkClick},
+	    {"middleClick", v.middleClick},
 	    {"mouseShiftCapture", v.mouseShiftCapture},
 	    {"programClipboard", v.programClipboard},
 	    {"zoomScope", v.zoomScope},

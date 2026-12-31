@@ -30,6 +30,7 @@ TerminalView {
     shellIntegration: AppSettings.shellIntegration
     keepOpen: AppSettings.keepTabOpen
     linkClick: AppSettings.linkClick
+    middleClick: AppSettings.middleClick
     mouseShiftCapture: AppSettings.mouseShiftCapture
     programClipboard: AppSettings.programClipboard
     zoomWheel: AppSettings.zoomWheel
@@ -97,6 +98,10 @@ TerminalView {
 
     FindBar {
         id: findBar
+        terminal: pane
+    }
+
+    ScrollOrigin {
         terminal: pane
     }
 

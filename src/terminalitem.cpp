@@ -53,6 +53,8 @@ constexpr int DirectoryCheckMs = 300; // after output, before the working direct
 // Set on a window once it was shown: terminals added to it later start right away.
 constexpr const char* WindowShownProperty = "duxConsoleShown";
 constexpr const char* TermName = "xterm-256color"; // $TERM, and the answer to XTGETTCAP "TN"
+constexpr int MiddleScrollMs = 16;
+constexpr qreal MiddleScrollStill = 15; // px around the start where the view stands still
 constexpr int AutoscrollMs = 50;      // one row per tick near the edge, faster further out
 
 // Event times for the selection gesture, which counts double and triple clicks by them.
@@ -351,6 +353,10 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	QObject::connect(&this->mDirectoryCheck, &QTimer::timeout, this, &TerminalItem::checkDirectory);
 	this->mAutoscroll.setInterval(AutoscrollMs);
 	QObject::connect(&this->mAutoscroll, &QTimer::timeout, this, &TerminalItem::autoscrollTick);
+
+	this->mMiddleScroll.setInterval(MiddleScrollMs);
+	this->mMiddleScroll.setTimerType(Qt::PreciseTimer);
+	QObject::connect(&this->mMiddleScroll, &QTimer::timeout, this, &TerminalItem::middleScrollTick);
 
 	this->applyScrollbackLimit();
 	this->applyProgramClipboard();
@@ -2011,6 +2017,10 @@ void TerminalItem::keyPressEvent(QKeyEvent* e) {
 	const bool shift = m & Qt::ShiftModifier;
 
 	this->trackLinkKeys(e, true);
+	if (this->middleScrolling()) {
+		this->stopMiddleScroll();
+		if (key == Qt::Key_Escape) { e->accept(); return; }
+	}
 	if (isModifierKey(key)) { e->ignore(); return; }
 
 	// app shortcuts
@@ -2065,6 +2075,7 @@ void TerminalItem::focusInEvent(QFocusEvent* /*event*/) {
 }
 
 void TerminalItem::focusOutEvent(QFocusEvent* /*event*/) {
+	this->stopMiddleScroll();
 	this->mKeysDown.clear();
 	// Keys released elsewhere are never heard of.
 	this->mPointerMods = Qt::NoModifier;
@@ -2164,10 +2175,17 @@ bool TerminalItem::forwardMouse(QMouseEvent* e, GhosttyMouseAction action) {
 void TerminalItem::mousePressEvent(QMouseEvent* e) {
 	const auto lock = this->lockTerminal();
 	this->forceActiveFocus(Qt::MouseFocusReason);
+	this->mIgnoredRelease = Qt::NoButton;
+	if (this->middleScrolling()) {
+		this->stopMiddleScroll();
+		this->mIgnoredRelease = e->button();
+		e->accept();
+		return;
+	}
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_PRESS)) { e->accept(); return; }
 
 	if (e->button() == Qt::MiddleButton) {
-		this->pasteText(QGuiApplication::clipboard()->text(QClipboard::Selection));
+		this->middlePress(e->position());
 		e->accept();
 		return;
 	}
@@ -2203,6 +2221,12 @@ void TerminalItem::mousePressEvent(QMouseEvent* e) {
 
 void TerminalItem::mouseMoveEvent(QMouseEvent* e) {
 	const auto lock = this->lockTerminal();
+	if (this->mMiddleHeld) {
+		this->mPointer = e->position();
+		if (std::abs(this->mPointer.y() - this->mScrollOrigin.y()) > MiddleScrollStill) this->mMiddleDragged = true;
+		e->accept();
+		return;
+	}
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_MOTION)) { e->accept(); return; }
 	if (!this->mSelecting) return;
 	this->dragSelection(e->position());
@@ -2210,6 +2234,18 @@ void TerminalItem::mouseMoveEvent(QMouseEvent* e) {
 }
 
 void TerminalItem::mouseReleaseEvent(QMouseEvent* e) {
+	if (e->button() == std::exchange(this->mIgnoredRelease, Qt::NoButton)) { e->accept(); return; }
+	if (e->button() == Qt::MiddleButton && this->mMiddleHeld) {
+		this->mMiddleHeld = false;
+		if (this->mMiddleDragged) this->stopMiddleScroll();
+		e->accept();
+		return;
+	}
+	if (const auto link = std::exchange(this->mMiddleLink, QString()); e->button() == Qt::MiddleButton && !link.isEmpty()) {
+		if (this->linkAtPosition(e->position()).uri == link) this->openLink(link);
+		e->accept();
+		return;
+	}
 	if (this->forwardMouse(e, GHOSTTY_MOUSE_ACTION_RELEASE)) { e->accept(); return; }
 	if (e->button() != Qt::LeftButton) return;
 	if (this->mSelecting) this->endSelection(e->position());
@@ -2402,6 +2438,65 @@ void TerminalItem::autoscrollTick() {
 	this->update();
 }
 
+void TerminalItem::setMiddleClick(const QString& v) {
+	if (v == this->mMiddleClick) return;
+	this->mMiddleClick = v;
+	this->stopMiddleScroll();
+	emit this->middleClickChanged();
+}
+
+void TerminalItem::middlePress(const QPointF& pos) {
+	if (this->mMiddleClick != QLatin1String("scroll") || this->altScreen()) {
+		this->pasteText(QGuiApplication::clipboard()->text(QClipboard::Selection));
+		return;
+	}
+	if (const auto link = this->linkAtPosition(pos).uri; !link.isEmpty() && this->canOpenLink(link)) {
+		this->mMiddleLink = link;
+		return;
+	}
+	if (this->scrollbackCount() == 0) return;
+	this->mScrollOrigin = pos;
+	this->mPointer = pos;
+	this->mMiddleRows = 0;
+	this->mMiddleHeld = true;
+	this->mMiddleDragged = false;
+	this->mMiddleClock.start();
+	this->mMiddleScroll.start();
+	this->updatePointerShape();
+	emit this->middleScrollingChanged();
+}
+
+void TerminalItem::stopMiddleScroll() {
+	if (!this->middleScrolling()) return;
+	this->mMiddleScroll.stop();
+	this->mMiddleHeld = false;
+	this->updatePointerShape();
+	emit this->middleScrollingChanged();
+}
+
+// Scrolls towards the pointer, faster the further it is from where the button went down.
+void TerminalItem::middleScrollTick() {
+	const auto lock = this->lockTerminal();
+	if (this->altScreen()) {
+		this->stopMiddleScroll();
+		return;
+	}
+	const qreal seconds = std::min<qreal>(static_cast<qreal>(this->mMiddleClock.restart()) / 1000, 0.1);
+	const qreal away = this->mPointer.y() - this->mScrollOrigin.y();
+	const qreal beyond = std::abs(away) - MiddleScrollStill;
+	if (beyond <= 0) {
+		this->mMiddleRows = 0;
+		return;
+	}
+	const qreal speed = 4 * std::pow(beyond / std::max(1.0, this->mCellH), 1.5); // rows per second
+	this->mMiddleRows += (away < 0 ? speed : -speed) * seconds;
+	const int rows = static_cast<int>(this->mMiddleRows);
+	if (rows == 0) return;
+	this->mMiddleRows -= rows;
+	this->setScrollOffset(this->scrollOffset() + rows);
+	emit this->scrolledByUser();
+}
+
 void TerminalItem::hoverEnterEvent(QHoverEvent* e) {
 	this->mPointerInside = true;
 	this->mPointer = e->position();
@@ -2429,6 +2524,7 @@ void TerminalItem::hoverMoveEvent(QHoverEvent* e) {
 }
 
 void TerminalItem::wheelEvent(QWheelEvent* e) {
+	this->stopMiddleScroll();
 	this->mWheelAccum += e->angleDelta().y();
 	const int steps = this->mWheelAccum / 120;
 	if (steps == 0) { e->accept(); return; }
@@ -2639,7 +2735,9 @@ std::vector<TerminalItem::Link> TerminalItem::visibleLinks() const {
 
 void TerminalItem::updatePointerShape() {
 	auto shape = Qt::PointingHandCursor;
-	if (!this->hoveredLinkOpenable()) {
+	if (this->middleScrolling()) {
+		shape = Qt::SizeVerCursor;
+	} else if (!this->hoveredLinkOpenable()) {
 		const auto lock = this->lockTerminal();
 		GhosttyMouseShape asked = GHOSTTY_MOUSE_SHAPE_TEXT;
 		ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_MOUSE_SHAPE, &asked);

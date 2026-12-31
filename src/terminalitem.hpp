@@ -93,6 +93,11 @@ class TerminalItem: public QQuickPaintedItem {
 	// How links open: "ctrl" (Ctrl+click), "click" or "off" (no links at all). While an app takes
 	// the mouse, Shift is needed as well.
 	Q_PROPERTY(QString linkClick READ linkClick WRITE setLinkClick NOTIFY linkClickChanged)
+	// "paste": the middle button pastes the selection. "scroll": it opens links, and elsewhere the view
+	// scrolls towards the pointer until the next click or key. Full-screen programs always get the paste.
+	Q_PROPERTY(QString middleClick READ middleClick WRITE setMiddleClick NOTIFY middleClickChanged)
+	Q_PROPERTY(bool middleScrolling READ middleScrolling NOTIFY middleScrollingChanged)
+	Q_PROPERTY(QPointF scrollOrigin READ scrollOrigin NOTIFY middleScrollingChanged)
 	// Whether Ctrl+wheel asks to zoom (zoomRequested); otherwise it scrolls like the plain wheel.
 	Q_PROPERTY(bool zoomWheel MEMBER mZoomWheel NOTIFY zoomWheelChanged)
 	// Whether a paste that could run commands on its own is held back (pasteHeld).
@@ -197,6 +202,10 @@ public:
 	[[nodiscard]] qreal searchCurrentMark() const { return this->mSearchCurrentMark; }
 	[[nodiscard]] QString linkClick() const { return this->mLinkClick; }
 	void setLinkClick(const QString& v);
+	[[nodiscard]] QString middleClick() const { return this->mMiddleClick; }
+	void setMiddleClick(const QString& v);
+	[[nodiscard]] bool middleScrolling() const { return this->mMiddleScroll.isActive(); }
+	[[nodiscard]] QPointF scrollOrigin() const { return this->mScrollOrigin; }
 	[[nodiscard]] QString mouseShiftCapture() const { return this->mMouseShiftCapture; }
 	void setMouseShiftCapture(const QString& v);
 	[[nodiscard]] QString hoveredLink() const { return this->mHoverLink.uri; }
@@ -300,6 +309,8 @@ signals:
 	void scrollChanged();
 	void searchChanged();
 	void linkClickChanged();
+	void middleClickChanged();
+	void middleScrollingChanged();
 	void mouseShiftCaptureChanged();
 	void keepOpenChanged();
 	void shellIntegrationChanged();
@@ -449,6 +460,9 @@ private:
 	void endSelection(const QPointF& pos);
 	void updateAutoscroll();
 	void autoscrollTick();
+	void middlePress(const QPointF& pos);
+	void stopMiddleScroll();
+	void middleScrollTick();
 	// Which way the view should scroll for the drag: -1 up, 1 down, 0 not at all.
 	[[nodiscard]] int autoscrollDirection() const;
 	void setGestureGeometry(GhosttySelectionGestureEvent event, const QPointF& pos) const;
@@ -645,6 +659,15 @@ private:
 	QPointF mDragPos; // where the pointer was last while selecting
 	QTimer mAutoscroll;
 	int mWheelAccum = 0;
+	QString mMiddleClick = QStringLiteral("paste");
+	QTimer mMiddleScroll;        // runs while the middle button's scrolling is on
+	QElapsedTimer mMiddleClock;  // since the last tick
+	QPointF mScrollOrigin;
+	qreal mMiddleRows = 0;       // part of a row still to scroll
+	bool mMiddleHeld = false;    // the button that started it is still down
+	bool mMiddleDragged = false; // and the pointer moved away meanwhile: letting go ends it
+	QString mMiddleLink;         // the link a middle press was on
+	Qt::MouseButton mIgnoredRelease = Qt::NoButton; // its press only ended the scrolling
 
 	QString mLinkClick = QStringLiteral("ctrl");
 	QString mMouseShiftCapture = QStringLiteral("app");
