@@ -22,6 +22,7 @@ TerminalView {
     fontSize: AppSettings.fontSize * zoom / 100
     cursorStyle: AppSettings.cursorStyle
     cursorBlink: AppSettings.cursorBlink
+    passwordLock: AppSettings.passwordLock
     scrollbackLines: AppSettings.scrollbackLines
     scrollbackMemory: AppSettings.scrollbackMemory
     paddingX: AppSettings.paddingX

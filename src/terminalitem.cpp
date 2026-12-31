@@ -239,6 +239,26 @@ GhosttyPoint point(GhosttyPointTag tag, int x, int y) {
 	return p;
 }
 
+// The outlined lock of the Material icons, on their 24x24 grid.
+constexpr QRectF LockBounds {4, 1, 16, 21};
+
+QPainterPath lockShape() {
+	QPainterPath path; // odd-even: the inner shapes are holes, the keyhole is filled again
+	path.addRoundedRect(QRectF(4, 8, 16, 14), 2, 2);
+	path.addRect(QRectF(6, 10, 12, 10));
+	path.addEllipse(QPointF(12, 15), 2, 2);
+	path.moveTo(7, 8);
+	path.lineTo(7, 6);
+	path.arcTo(QRectF(7, 1, 10, 10), 180, -180);
+	path.lineTo(17, 8);
+	path.lineTo(15, 8);
+	path.lineTo(15, 6);
+	path.arcTo(QRectF(9, 3, 6, 6), 0, 180);
+	path.lineTo(9, 8);
+	path.closeSubpath();
+	return path;
+}
+
 template <typename Fn>
 const void* callback(Fn fn) {
 	return reinterpret_cast<const void*>(fn); // NOLINT: the C API takes callbacks as void pointers
@@ -315,6 +335,10 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 
 	this->mPty.setSink([this](const char* data, size_t len) { this->onPtyOutput(data, len); });
 	QObject::connect(&this->mPty, &Pty::finished, this, &TerminalItem::onPtyFinished);
+	QObject::connect(&this->mPty, &Pty::passwordInputChanged, this, [this] {
+		this->update();
+		emit this->passwordInputChanged();
+	});
 
 	this->mBlinkTimer.setInterval(BlinkMs);
 	QObject::connect(&this->mBlinkTimer, &QTimer::timeout, this, [this] {
@@ -451,6 +475,13 @@ void TerminalItem::setBackground(const QColor& v) {
 	if (v == this->mBackground) return;
 	this->mBackground = v;
 	this->applyColors();
+}
+
+void TerminalItem::setPasswordLock(bool v) {
+	if (v == this->mPasswordLock) return;
+	this->mPasswordLock = v;
+	emit this->passwordLockChanged();
+	this->update();
 }
 
 void TerminalItem::setCursorColor(const QColor& v) {
@@ -1738,7 +1769,21 @@ void TerminalItem::paint(QPainter* p) {
 	// cursor
 	this->mCursorBlinking = cursor.blinking;
 	const bool focused = this->hasActiveFocus();
-	if (cursor.visible && !this->mEnded && cursor.viewport_has_value && (!cursor.blinking || !focused || this->mBlinkOn)) {
+	if (this->mPasswordLock && this->passwordInput() && !this->mEnded && cursor.viewport_has_value) {
+		// Always there, also if the program hides its cursor, and without blinking. It may reach into
+		// the next cell, but not past the last column.
+		const qreal scale = std::min(this->mCellH * 0.85 / LockBounds.height(), this->mCellW * 2 / LockBounds.width());
+		const qreal w = LockBounds.width() * scale;
+		const qreal x = std::max(0.0, std::min(cursor.viewport_x * this->mCellW, this->mCols * this->mCellW - w));
+		const qreal y = cursor.viewport_y * this->mCellH + (this->mCellH - LockBounds.height() * scale) / 2;
+		p->save();
+		p->setRenderHint(QPainter::Antialiasing, true);
+		p->translate(this->mPaddingX + x, this->mPaddingY + y);
+		p->scale(scale, scale);
+		p->translate(-LockBounds.topLeft());
+		p->fillPath(lockShape(), colors.cursor_has_value ? fromRgb(colors.cursor) : this->mCursorColor);
+		p->restore();
+	} else if (cursor.visible && !this->mEnded && cursor.viewport_has_value && (!cursor.blinking || !focused || this->mBlinkOn)) {
 		int col = cursor.viewport_x;
 		int width = cursorCell.width;
 		if (cursor.wide_tail && col > 0) {

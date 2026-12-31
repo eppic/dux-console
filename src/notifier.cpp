@@ -15,6 +15,7 @@ const auto Service = QStringLiteral("org.freedesktop.Notifications");
 const auto Path = QStringLiteral("/org/freedesktop/Notifications");
 const auto Interface = QStringLiteral("org.freedesktop.Notifications");
 const auto AppId = QStringLiteral("io.github.eppic.dux-console");
+const auto PasswordKey = QStringLiteral("password"); // those of programs contain a line break
 constexpr int MaxSummary = 100;
 constexpr int MaxBody = 300;
 constexpr int MaxPerTab = 20;
@@ -41,6 +42,12 @@ Notifier::~Notifier() {
 }
 
 void Notifier::showCommand(int tabId, const QString& summary, const QString& body) { this->send(tabId, {}, {summary, body}); }
+
+void Notifier::showPassword(int tabId, const QString& summary, const QString& body) { this->send(tabId, PasswordKey, {summary, body}); }
+
+void Notifier::closePassword(int tabId) {
+	this->closeWhere([&](const Entry& e) { return e.tabId == tabId && e.key == PasswordKey; });
+}
 
 void Notifier::showProgram(int tabId, const QString& summary, const QString& body) {
 	const Text text {printable(summary, MaxSummary), printable(body, MaxBody)};
@@ -113,9 +120,13 @@ void Notifier::dropOldest(int tabId) {
 
 void Notifier::close(int tabId) {
 	if (const auto flow = this->mFlows.find(tabId); flow != this->mFlows.end()) flow->waiting.reset();
-	this->mCalls.removeIf([&](const auto& it) { return it.value().tabId == tabId; });
+	this->closeWhere([&](const Entry& e) { return e.tabId == tabId; });
+}
+
+void Notifier::closeWhere(const std::function<bool(const Entry&)>& matches) {
+	this->mCalls.removeIf([&](const auto& it) { return matches(it.value()); });
 	this->mShown.removeIf([&](const auto& it) {
-		if (it.value().tabId != tabId) return false;
+		if (!matches(it.value())) return false;
 		closeId(it.key());
 		return true;
 	});

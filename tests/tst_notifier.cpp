@@ -96,6 +96,17 @@ private slots:
 		QTRY_COMPARE(this->mServer.closed, QList<uint> {7});
 	}
 
+	void passwordNotificationsGoAlone() {
+		Notifier notifier;
+		notifier.showCommand(1, "command", "");
+		notifier.showPassword(1, "password", "");
+		notifier.showPassword(2, "other tab", "");
+		QTRY_COMPARE(this->mServer.shown, (QStringList {"0|command|", "0|password|", "0|other tab|"}));
+		QTest::qWait(100);
+		notifier.closePassword(1);
+		QTRY_COMPARE(this->mServer.closed, QList<uint> {8});
+	}
+
 	void programsGetOnePerSecond() {
 		Notifier notifier;
 		notifier.showCommand(1, "command", "");

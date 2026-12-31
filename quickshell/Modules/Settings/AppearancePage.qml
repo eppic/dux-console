@@ -109,6 +109,13 @@ SettingsPage {
             text: I18n.tr("Blinking Cursor", "setting name")
             settingKey: "cursorBlink"
         }
+
+        SwitchRow {
+            text: I18n.tr("Lock for Passwords", "setting name")
+            settingKey: "passwordLock"
+            description: I18n.tr("Shows a lock instead of the cursor while a program asks for a password", "setting description")
+            keywords: I18n.tr("password secret icon sudo", "settings search keywords, space separated, add synonyms in your language")
+        }
     }
 
     SettingsCard {

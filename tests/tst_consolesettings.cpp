@@ -455,6 +455,17 @@ private slots:
 		QCOMPARE(v.commandNotifyAfter, 5);
 	}
 
+	void passwordPrompts() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.passwordLock);
+		QVERIFY(v.passwordNotify);
+		QVERIFY(ConsoleSettings::parse(R"({"passwordLock": false})", v));
+		QVERIFY(!v.passwordLock);
+		QVERIFY(v.passwordNotify);
+		QVERIFY(ConsoleSettings::parse(R"({"passwordNotify": false})", v));
+		QVERIFY(!v.passwordNotify);
+	}
+
 	void keepTabOpenModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.keepTabOpen, QString("error"));

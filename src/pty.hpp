@@ -50,7 +50,12 @@ public:
 	// while a shell waits at its prompt. Background jobs do not count.
 	[[nodiscard]] QStringList foregroundCommands() const;
 
+	// The program reads a line without showing it, as password prompts do: echo is off, but not line
+	// editing (shells and editors turn both off). Checked a few times a second.
+	[[nodiscard]] bool passwordInput() const { return this->mPasswordInput; }
+
 signals:
+	void passwordInputChanged();
 	void finished(int exitCode);
 
 private:
@@ -60,9 +65,11 @@ private:
 	void onWritable();
 	void poll();
 	void reap();
+	void setPasswordInput(bool v);
 
 	int mFd = -1;
 	pid_t mPid = -1;
+	bool mPasswordInput = false;
 	int mWake[2] = {-1, -1}; // wakes the reader to stop it
 	std::thread mReader;
 	Sink mSink;

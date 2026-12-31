@@ -904,6 +904,59 @@ private slots:
 		QTRY_COMPARE_WITH_TIMEOUT(bell.count(), 2, 1000); // the one that ends a title does not count
 	}
 
+	// ---- password prompts ----
+
+	void passwordPromptsAreNoticed() {
+		auto t = make("read a; stty -echo; read b; stty echo; read c; stty raw -echo; echo raw; sleep 5");
+		QSignalSpy changed(t.get(), &TerminalItem::passwordInputChanged);
+		QTest::qWait(500);
+		QVERIFY(!t->passwordInput());
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->passwordInput(), 3000);
+		t->sendText("secret\n");
+		QTRY_VERIFY_WITH_TIMEOUT(!t->passwordInput(), 3000);
+		t->sendText("\n"); // no line editing either: a shell or an editor
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("raw"), 3000);
+		QTest::qWait(500);
+		QCOMPARE(changed.count(), 2);
+	}
+
+	void passwordPromptsEndWithTheProgram() {
+		auto t = make("stty -echo; read a; exit 3");
+		QSignalSpy exited(t.get(), &TerminalItem::exited);
+		QTRY_VERIFY_WITH_TIMEOUT(t->passwordInput(), 3000);
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(!t->passwordInput(), 3000);
+	}
+
+	void aLockTakesTheCursorsPlace() {
+		auto t = make("stty -echo; printf '\\033[?25l'; read a; sleep 5"); // also with a hidden cursor
+		t->setCursorColor(QColor(255, 0, 0));
+		const auto painted = [&](int column) {
+			QImage image(QSize(640, 320), QImage::Format_RGB32);
+			QPainter p(&image);
+			t->paint(&p);
+			p.end();
+			int count = 0;
+			for (int y = 0; y < static_cast<int>(t->cellHeight()); y++) {
+				for (int x = static_cast<int>(column * t->cellWidth()); x < 640; x++) {
+					const auto c = image.pixelColor(x, y);
+					if (c.red() > 150 && c.green() < 80) count++;
+				}
+			}
+			return count;
+		};
+		QTRY_VERIFY_WITH_TIMEOUT(t->passwordInput(), 3000);
+		QTRY_VERIFY_WITH_TIMEOUT(painted(0) > 10, 1000);
+		QCOMPARE(painted(2), 0); // two cells at most
+		t->setPasswordLock(false);
+		QCOMPARE(painted(0), 0);
+		t->setPasswordLock(true);
+		t->sendText("\n");
+		t->sendText("\n");
+		QVERIFY(painted(0) > 10);
+	}
+
 	void tellsWhenSomethingWasCopied() {
 		auto t = make("read x; printf '\\033]52;p;aGk=\\a\\033]52;c;aGk=\\adone'; sleep 5");
 		QSignalSpy copied(t.get(), &TerminalItem::copied);

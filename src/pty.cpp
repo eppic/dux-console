@@ -16,6 +16,7 @@
 #include <pty.h>
 #include <sys/ioctl.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <unistd.h>
 
 extern char** environ; // NOLINT
@@ -209,9 +210,21 @@ void Pty::poll() {
 			::close(this->mFd);
 			this->mFd = -1;
 		}
+		this->setPasswordInput(false);
 		const int code = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
 		emit this->finished(code);
+		return;
 	}
+	termios mode {};
+	if (this->mFd >= 0 && ::tcgetattr(this->mFd, &mode) == 0) {
+		this->setPasswordInput((mode.c_lflag & ICANON) && !(mode.c_lflag & ECHO));
+	}
+}
+
+void Pty::setPasswordInput(bool v) {
+	if (v == this->mPasswordInput) return;
+	this->mPasswordInput = v;
+	emit this->passwordInputChanged();
 }
 
 void Pty::reap() {

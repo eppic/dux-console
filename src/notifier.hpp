@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QObject>
 #include <QString>
+#include <functional>
 #include <optional>
 
 class QTimer;
@@ -21,6 +22,9 @@ public:
 	// From a program, which may send any number: different ones stay next to each other, but no more
 	// than one per second and tab is shown. Of those that come faster, the newest one is, later.
 	Q_INVOKABLE void showProgram(int tabId, const QString& summary, const QString& body);
+	// A program waits for a password; taken away again once it does not.
+	Q_INVOKABLE void showPassword(int tabId, const QString& summary, const QString& body);
+	Q_INVOKABLE void closePassword(int tabId);
 	// Takes all notifications of a tab away.
 	Q_INVOKABLE void close(int tabId);
 
@@ -41,7 +45,7 @@ private:
 	};
 	struct Entry {
 		int tabId = 0;
-		QString key;    // one with the same key replaces it; empty for commands
+		QString key;    // one with the same key replaces it; empty for commands, PasswordKey for passwords
 		int number = 0; // counts up, to find the oldest
 	};
 	struct Flow {
@@ -50,6 +54,7 @@ private:
 	};
 
 	void send(int tabId, const QString& key, const Text& text);
+	void closeWhere(const std::function<bool(const Entry&)>& matches);
 	void dropOldest(int tabId);
 	static void closeId(uint id);
 

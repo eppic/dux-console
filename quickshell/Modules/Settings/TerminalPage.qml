@@ -95,6 +95,13 @@ SettingsPage {
         }
 
         SwitchRow {
+            text: I18n.tr("Password Notifications", "setting name")
+            settingKey: "passwordNotify"
+            description: I18n.tr("When a program asks for a password in a tab you are not looking at. When off, only Bell applies", "setting description")
+            keywords: I18n.tr("notification prompt sudo secret", "settings search keywords, space separated, add synonyms in your language")
+        }
+
+        SwitchRow {
             text: I18n.tr("Ask Before Risky Paste", "setting name")
             settingKey: "pasteProtection"
             description: I18n.tr("When pasted or dropped text could run commands at once, such as several lines in a simple program", "setting description")

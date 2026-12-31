@@ -52,6 +52,8 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(bool zoomHint READ zoomHint NOTIFY changed)
 	Q_PROPERTY(QString bell READ bell NOTIFY changed)
 	Q_PROPERTY(bool programNotify READ programNotify NOTIFY changed)
+	Q_PROPERTY(bool passwordLock READ passwordLock NOTIFY changed)
+	Q_PROPERTY(bool passwordNotify READ passwordNotify NOTIFY changed)
 	Q_PROPERTY(bool pasteProtection READ pasteProtection NOTIFY changed)
 	Q_PROPERTY(bool commandNotify READ commandNotify NOTIFY changed)
 	Q_PROPERTY(int commandNotifyAfter READ commandNotifyAfter NOTIFY changed)
@@ -112,6 +114,8 @@ public:
 		bool zoomHint = true;  // the zoom level shows for a moment after it changed
 		QString bell = QStringLiteral("visual"); // visual | sound | both | off: visual marks the tab and the window
 		bool programNotify = true;  // notifications that programs ask for (OSC 9, OSC 777)
+		bool passwordLock = true;   // a lock in place of the cursor while a program asks for a password
+		bool passwordNotify = true; // a notification when that happens in a tab nobody looks at
 		bool pasteProtection = true; // ask before pasting text that could run commands on its own
 		bool commandNotify = true;  // a notification when a command nobody looks at ends
 		int commandNotifyAfter = 5; // only if it took this many seconds
@@ -171,6 +175,8 @@ public:
 	[[nodiscard]] bool zoomHint() const { return this->mValues.zoomHint; }
 	[[nodiscard]] QString bell() const { return this->mValues.bell; }
 	[[nodiscard]] bool programNotify() const { return this->mValues.programNotify; }
+	[[nodiscard]] bool passwordLock() const { return this->mValues.passwordLock; }
+	[[nodiscard]] bool passwordNotify() const { return this->mValues.passwordNotify; }
 	[[nodiscard]] bool pasteProtection() const { return this->mValues.pasteProtection; }
 	[[nodiscard]] bool commandNotify() const { return this->mValues.commandNotify; }
 	[[nodiscard]] int commandNotifyAfter() const { return this->mValues.commandNotifyAfter; }

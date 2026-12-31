@@ -25,6 +25,9 @@ class TerminalItem: public QQuickPaintedItem {
 	Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY fontChanged)
 	Q_PROPERTY(qreal fontSize READ fontSize WRITE setFontSize NOTIFY fontChanged)
 	Q_PROPERTY(QString cursorStyle READ cursorStyle WRITE setCursorStyle NOTIFY cursorStyleChanged)
+	// A lock takes the cursor's place while a program asks for a password.
+	Q_PROPERTY(bool passwordLock READ passwordLock WRITE setPasswordLock NOTIFY passwordLockChanged)
+	Q_PROPERTY(bool passwordInput READ passwordInput NOTIFY passwordInputChanged)
 	Q_PROPERTY(bool cursorBlink READ cursorBlink WRITE setCursorBlink NOTIFY cursorBlinkChanged)
 	Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY scrollbackLinesChanged)
 	// Megabytes of history kept at most, counted uncompressed; 0 means no limit. Works next to
@@ -131,6 +134,9 @@ public:
 	void setCursorStyle(const QString& v);
 	[[nodiscard]] bool cursorBlink() const { return this->mCursorBlink; }
 	void setCursorBlink(bool v);
+	[[nodiscard]] bool passwordLock() const { return this->mPasswordLock; }
+	void setPasswordLock(bool v);
+	[[nodiscard]] bool passwordInput() const { return this->mPty.passwordInput(); }
 	[[nodiscard]] int scrollbackLines() const { return this->mScrollbackMax; }
 	void setScrollbackLines(int v);
 	[[nodiscard]] int scrollbackMemory() const { return this->mScrollbackMemory; }
@@ -252,6 +258,8 @@ signals:
 	void fontChanged();
 	void cursorStyleChanged();
 	void cursorBlinkChanged();
+	void passwordLockChanged();
+	void passwordInputChanged();
 	void scrollbackLinesChanged();
 	void scrollbackMemoryChanged();
 	void paddingChanged();
@@ -515,6 +523,7 @@ private:
 
 	QString mCursorStyle = QStringLiteral("block");
 	bool mCursorBlink = true;
+	bool mPasswordLock = true;
 	bool mCursorBlinking = true; // as the terminal last drew it (apps can change it)
 	bool mBlinkOn = true;
 	QTimer mBlinkTimer;

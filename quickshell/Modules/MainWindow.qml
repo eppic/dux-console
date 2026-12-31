@@ -332,6 +332,17 @@ FloatingWindow {
             Notifier.showProgram(id, title || tabTitle(indexOfTab(id)) || "Console", body);
     }
 
+    // A program asks for a password. In a tab that is not looked at this counts as a bell;
+    // settings.json "passwordNotify" adds a notification, which marks the tab like all of them do.
+    function passwordPrompt(id) {
+        const index = indexOfTab(id);
+        if (index < 0 || (index === currentIndex && focused))
+            return;
+        ringBell(id);
+        if (AppSettings.passwordNotify && markUnseen(id))
+            Notifier.showPassword(id, I18n.tr("Password needed", "notification title"), tabTitle(index));
+    }
+
     function noteRecent() {
         const id = tabs.get(currentIndex)?.tabId;
         if (id !== undefined)
@@ -816,6 +827,18 @@ FloatingWindow {
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onControlReleased: window.endTabCycle()
                 onBell: window.ringBell(tabId)
+                onPasswordInputChanged: {
+                    if (!passwordInput)
+                        Notifier.closePassword(tabId);
+                }
+
+                // Not for programs that only turn the echo off for a moment.
+                Timer {
+                    interval: 500
+                    running: passwordInput
+                    onTriggered: window.passwordPrompt(tabId)
+                }
+
                 onPasteHeld: text => window.confirmPaste(tabId, text)
                 onNotificationRequested: (title, body) => window.programNotification(tabId, title, body)
                 onCommandFinished: (commandLine, exitCode, seconds) => window.commandFinished(tabId, commandLine, exitCode, seconds)
