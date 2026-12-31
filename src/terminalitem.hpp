@@ -12,6 +12,7 @@
 #include <QSet>
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <vector>
 #include <ghostty/vt.h>
 
@@ -28,6 +29,10 @@ class TerminalItem: public QQuickPaintedItem {
 	// A lock takes the cursor's place while a program asks for a password.
 	Q_PROPERTY(bool passwordLock READ passwordLock WRITE setPasswordLock NOTIFY passwordLockChanged)
 	Q_PROPERTY(bool passwordInput READ passwordInput NOTIFY passwordInputChanged)
+	// What the program reports about its work (OSC 9;4): "" for nothing, "normal", "error", "paused" or
+	// "busy", which has no percentage. The others have one, 0 to 100, or -1 if the program sent none.
+	Q_PROPERTY(QString progressState READ progressState NOTIFY progressChanged)
+	Q_PROPERTY(int progress READ progress NOTIFY progressChanged)
 	Q_PROPERTY(bool cursorBlink READ cursorBlink WRITE setCursorBlink NOTIFY cursorBlinkChanged)
 	Q_PROPERTY(int scrollbackLines READ scrollbackLines WRITE setScrollbackLines NOTIFY scrollbackLinesChanged)
 	// Megabytes of history kept at most, counted uncompressed; 0 means no limit. Works next to
@@ -136,6 +141,8 @@ public:
 	void setCursorBlink(bool v);
 	[[nodiscard]] bool passwordLock() const { return this->mPasswordLock; }
 	void setPasswordLock(bool v);
+	[[nodiscard]] QString progressState() const { return this->mProgressState; }
+	[[nodiscard]] int progress() const { return this->mProgress; }
 	[[nodiscard]] bool passwordInput() const { return this->mPty.passwordInput(); }
 	[[nodiscard]] int scrollbackLines() const { return this->mScrollbackMax; }
 	void setScrollbackLines(int v);
@@ -260,6 +267,7 @@ signals:
 	void cursorBlinkChanged();
 	void passwordLockChanged();
 	void passwordInputChanged();
+	void progressChanged();
 	void scrollbackLinesChanged();
 	void scrollbackMemoryChanged();
 	void paddingChanged();
@@ -330,6 +338,8 @@ private:
 	// libghostty-vt callbacks
 	static void cbWritePty(GhosttyTerminal terminal, void* user, const uint8_t* data, size_t len);
 	static void cbBell(GhosttyTerminal terminal, void* user);
+	static void cbProgress(GhosttyTerminal terminal, void* user, const GhosttyTerminalProgressReport* report);
+	void setProgress(const GhosttyTerminalProgressReport& report);
 	static void cbNotification(GhosttyTerminal terminal, void* user, const GhosttyTerminalDesktopNotification* notification);
 	static void cbSemanticPrompt(GhosttyTerminal terminal, void* user, const GhosttyTerminalSemanticPrompt* event);
 	static void cbTitleChanged(GhosttyTerminal terminal, void* user);
@@ -620,6 +630,11 @@ private:
 	// Title and body of what is not handed to the UI yet: the first and the newest one, however
 	// many a program sends; with the terminal's lock.
 	std::vector<std::pair<QString, QString>> mNotifications;
+	// The newest report the UI thread did not take yet; under the terminal's lock.
+	std::optional<GhosttyTerminalProgressReport> mNewProgress;
+	QString mProgressState;
+	int mProgress = -1;
+	QTimer mProgressTimeout; // takes away what a program left behind
 	bool mZoomWheel = true;
 	bool mPasteProtection = true;
 	bool mLinkUnderlineAll = true;

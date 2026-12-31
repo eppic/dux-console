@@ -44,6 +44,7 @@ constexpr int BellIntervalMs = 100;
 // A shell that fails within this time never came up (Ghostty: 250 ms; the end is noticed up to 200 ms late).
 constexpr int ShellFailureMs = 450;
 constexpr int FileNamesMs = 1000;     // how long a name in the text counts as a file, or not, without looking
+constexpr int ProgressTimeoutMs = 15000; // without a new report the program is taken for gone, like Ghostty does
 constexpr int DirectoryCheckMs = 300; // after output, before the working directory is read again
 // Set on a window once it was shown: terminals added to it later start right away.
 constexpr const char* WindowShownProperty = "duxConsoleShown";
@@ -283,6 +284,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_BELL, callback(&TerminalItem::cbBell));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, callback(&TerminalItem::cbSemanticPrompt));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, callback(&TerminalItem::cbNotification));
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_PROGRESS_REPORT, callback(&TerminalItem::cbProgress));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, callback(&TerminalItem::cbTitleChanged));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_SIZE, callback(&TerminalItem::cbSize));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, callback(&TerminalItem::cbRenderHold));
@@ -321,6 +323,9 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->mHoldTimeout.setSingleShot(true);
 	this->mHoldTimeout.setInterval(HoldTimeoutMs);
 	QObject::connect(&this->mHoldTimeout, &QTimer::timeout, this, &TerminalItem::onHoldTimeout);
+	this->mProgressTimeout.setSingleShot(true);
+	this->mProgressTimeout.setInterval(ProgressTimeoutMs);
+	QObject::connect(&this->mProgressTimeout, &QTimer::timeout, this, [this] { this->setProgress({GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE, -1}); });
 	this->mDirectoryCheck.setSingleShot(true);
 	this->mDirectoryCheck.setInterval(DirectoryCheckMs);
 	QObject::connect(&this->mDirectoryCheck, &QTimer::timeout, this, &TerminalItem::checkDirectory);
@@ -881,6 +886,11 @@ void TerminalItem::terminalChanged() {
 }
 
 void TerminalItem::onPtyFinished(int code) {
+	{
+		const auto lock = this->lockTerminal();
+		this->mNewProgress.reset();
+	}
+	this->setProgress({GHOSTTY_TERMINAL_PROGRESS_STATE_REMOVE, -1});
 	emit this->runningChanged();
 	this->mExitCode = code;
 
@@ -1057,6 +1067,42 @@ bool TerminalItem::cbColorScheme(GhosttyTerminal /*terminal*/, void* user, Ghost
 	const auto lock = self->lockTerminal();
 	*out = self->mColorScheme;
 	return true;
+}
+
+// Programs may report thousands of times a second: the UI thread only takes the newest one.
+void TerminalItem::cbProgress(GhosttyTerminal /*terminal*/, void* user, const GhosttyTerminalProgressReport* report) {
+	auto* self = static_cast<TerminalItem*>(user);
+	const auto lock = self->lockTerminal();
+	const bool told = self->mNewProgress.has_value();
+	self->mNewProgress = *report;
+	if (told) return;
+	QMetaObject::invokeMethod(self, [self] {
+		std::optional<GhosttyTerminalProgressReport> newest;
+		{
+			const auto lock = self->lockTerminal();
+			newest.swap(self->mNewProgress);
+		}
+		if (newest) self->setProgress(*newest);
+	}, Qt::QueuedConnection);
+}
+
+void TerminalItem::setProgress(const GhosttyTerminalProgressReport& report) {
+	QString state;
+	int progress = report.progress < 0 ? -1 : std::min<int>(report.progress, 100);
+	switch (report.state) {
+	case GHOSTTY_TERMINAL_PROGRESS_STATE_SET: state = progress < 0 ? QStringLiteral("busy") : QStringLiteral("normal"); break;
+	case GHOSTTY_TERMINAL_PROGRESS_STATE_ERROR: state = QStringLiteral("error"); break;
+	case GHOSTTY_TERMINAL_PROGRESS_STATE_PAUSE: state = QStringLiteral("paused"); break;
+	case GHOSTTY_TERMINAL_PROGRESS_STATE_INDETERMINATE: state = QStringLiteral("busy"); break;
+	default: break;
+	}
+	if (state.isEmpty() || state == QLatin1String("busy")) progress = -1;
+	if (state.isEmpty()) this->mProgressTimeout.stop();
+	else this->mProgressTimeout.start();
+	if (state == this->mProgressState && progress == this->mProgress) return;
+	this->mProgressState = state;
+	this->mProgress = progress;
+	emit this->progressChanged();
 }
 
 void TerminalItem::cbNotification(GhosttyTerminal /*terminal*/, void* user, const GhosttyTerminalDesktopNotification* notification) {

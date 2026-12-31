@@ -95,6 +95,13 @@ SettingsPage {
         }
 
         SwitchRow {
+            text: I18n.tr("Progress Bar", "setting name")
+            settingKey: "progressBar"
+            description: I18n.tr("When a program reports its progress: at the top of the terminal, or in the tab while you look at another one", "setting description")
+            keywords: I18n.tr("percent loading busy osc", "settings search keywords, space separated, add synonyms in your language")
+        }
+
+        SwitchRow {
             text: I18n.tr("Password Notifications", "setting name")
             settingKey: "passwordNotify"
             description: I18n.tr("When a program asks for a password in a tab you are not looking at. When off, only Bell applies", "setting description")

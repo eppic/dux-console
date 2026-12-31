@@ -455,6 +455,13 @@ private slots:
 		QCOMPARE(v.commandNotifyAfter, 5);
 	}
 
+	void progressBarIsOnUnlessSwitchedOff() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.progressBar);
+		QVERIFY(ConsoleSettings::parse(R"({"progressBar": false})", v));
+		QVERIFY(!v.progressBar);
+	}
+
 	void passwordPrompts() {
 		ConsoleSettings::Values v;
 		QVERIFY(v.passwordLock);

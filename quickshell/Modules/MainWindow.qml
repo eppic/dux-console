@@ -106,6 +106,8 @@ FloatingWindow {
             "customTitle": title ?? "",
             "waited": false,
             "bell": false,
+            "progressState": "",
+            "progress": -1,
             "directory": "",
             "cwd": cwd,
             "argsJson": command?.length > 0 ? JSON.stringify(command) : ""
@@ -670,6 +672,11 @@ FloatingWindow {
             }
         }
 
+        TabProgress {
+            strip: tabRow
+            tabs: tabs
+        }
+
         MenuButton {
             id: tabsMenuButton
 
@@ -827,6 +834,13 @@ FloatingWindow {
                 onExited: window.removeTab(window.indexOfTab(tabId))
                 onControlReleased: window.endTabCycle()
                 onBell: window.ringBell(tabId)
+                onProgressChanged: {
+                    const i = window.indexOfTab(tabId);
+                    if (i < 0)
+                        return;
+                    tabs.setProperty(i, "progress", progress);
+                    tabs.setProperty(i, "progressState", progressState);
+                }
                 onPasswordInputChanged: {
                     if (!passwordInput)
                         Notifier.closePassword(tabId);

@@ -904,6 +904,49 @@ private slots:
 		QTRY_COMPARE_WITH_TIMEOUT(bell.count(), 2, 1000); // the one that ends a title does not count
 	}
 
+	// ---- progress reports (OSC 9;4) ----
+
+	void programsReportProgress_data() {
+		QTest::addColumn<QString>("report");
+		QTest::addColumn<QString>("state");
+		QTest::addColumn<int>("progress");
+		QTest::newRow("normal") << "1;40" << "normal" << 40;
+		QTest::newRow("start") << "1;0" << "normal" << 0;
+		QTest::newRow("no percentage") << "1" << "normal" << 0; // as the library reads it
+		QTest::newRow("error") << "2;60" << "error" << 60;
+		QTest::newRow("error, no percentage") << "2" << "error" << -1;
+		QTest::newRow("busy") << "3" << "busy" << -1;
+		QTest::newRow("paused") << "4;100" << "paused" << 100;
+	}
+
+	void programsReportProgress() {
+		QFETCH(QString, report);
+		QFETCH(QString, state);
+		QFETCH(int, progress);
+		auto t = make("printf '\\033]9;4;" + report + "\\a'; read x; printf '\\033]9;4;0\\a'; sleep 5");
+		QTRY_COMPARE_WITH_TIMEOUT(t->progressState(), state, 3000);
+		QCOMPARE(t->progress(), progress);
+		t->sendText("\n");
+		QTRY_COMPARE_WITH_TIMEOUT(t->progressState(), QString(), 3000);
+		QCOMPARE(t->progress(), -1);
+	}
+
+	void progressEndsWithTheProgram() {
+		auto t = make("printf '\\033]9;4;1;40\\a'; read x; printf '\\033]9;4;1;41\\a'");
+		QTRY_COMPARE_WITH_TIMEOUT(t->progress(), 40, 3000);
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(!t->running(), 3000);
+		QTest::qWait(50);
+		QCOMPARE(t->progressState(), QString());
+	}
+
+	void aFloodOfProgressEndsAtTheNewest() {
+		auto t = make("read x; for i in $(seq 1 3000); do printf '\\033]9;4;1;%d\\a' $((i % 100)); done; printf '\\033]9;4;1;77\\adone'; sleep 5");
+		t->sendText("\n");
+		QTRY_VERIFY_WITH_TIMEOUT(t->screenText().contains("done"), 5000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->progress(), 77, 1000);
+	}
+
 	// ---- password prompts ----
 
 	void passwordPromptsAreNoticed() {

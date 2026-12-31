@@ -87,6 +87,15 @@ TerminalView {
         terminal: pane
     }
 
+    // While another tab is in front, the line is in this one's tab instead (TabProgress).
+    ProgressLine {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        progressState: pane.progressState
+        percent: pane.progress
+    }
+
     FindBar {
         id: findBar
         terminal: pane
