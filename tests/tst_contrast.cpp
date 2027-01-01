@@ -40,8 +40,8 @@ private slots:
 	}
 
 	void knowsGraphics() {
-		for (const char32_t c: {U'▀', U'─', U'\ue0b0', U'\U0001fb00'}) QVERIFY(contrast::isGraphic(QString::fromUcs4(&c, 1)));
-		for (const auto& text: {"", " ", "a", "ä", "⠿", "😀"}) QVERIFY(!contrast::isGraphic(QString::fromUtf8(text)));
+		for (const char32_t c: {U'▀', U'─', U'\ue0b0', U'\U0001fb00'}) QVERIFY(contrast::isGraphic(c));
+		for (const char32_t c: {U'\0', U' ', U'a', U'ä', U'⠿', U'😀'}) QVERIFY(!contrast::isGraphic(c));
 	}
 };
 

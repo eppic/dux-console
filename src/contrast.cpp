@@ -58,10 +58,7 @@ QColor readable(const QColor& text, const QColor& background, double minimum) {
 	return shade(high);
 }
 
-bool isGraphic(const QString& text) {
-	if (text.isEmpty()) return false;
-	char32_t c = text[0].unicode();
-	if (text[0].isHighSurrogate() && text.size() > 1) c = QChar::surrogateToUcs4(text[0], text[1]);
+bool isGraphic(char32_t c) {
 	return (c >= 0x2500 && c <= 0x259f)       // box drawing, block elements
 	    || (c >= 0xe0b0 && c <= 0xe0d7)       // Powerline
 	    || (c >= 0x1cc00 && c <= 0x1cebf)     // legacy computing supplement

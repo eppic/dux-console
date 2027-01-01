@@ -16,6 +16,7 @@
 #include <vector>
 #include <ghostty/vt.h>
 
+#include "cellpainter.hpp"
 #include "images.hpp"
 #include "programstatus.hpp"
 #include "pty.hpp"
@@ -31,6 +32,7 @@ class TerminalItem: public QQuickPaintedItem {
 	// A lock takes the cursor's place while a program asks for a password.
 	// Text gets at least this contrast ratio to its background, 1 leaves all colors as they are.
 	Q_PROPERTY(qreal minimumContrast READ minimumContrast WRITE setMinimumContrast NOTIFY minimumContrastChanged)
+	Q_PROPERTY(bool drawBoxCharacters READ drawBoxCharacters WRITE setDrawBoxCharacters NOTIFY drawBoxCharactersChanged)
 	Q_PROPERTY(bool passwordLock READ passwordLock WRITE setPasswordLock NOTIFY passwordLockChanged)
 	Q_PROPERTY(bool passwordInput READ passwordInput NOTIFY passwordInputChanged)
 	// What the program reports about its work (OSC 9;4): "" for nothing, "normal", "error", "paused" or
@@ -162,6 +164,8 @@ public:
 	void setCursorStyle(const QString& v);
 	[[nodiscard]] bool cursorBlink() const { return this->mCursorBlink; }
 	void setCursorBlink(bool v);
+	[[nodiscard]] bool drawBoxCharacters() const { return this->mDrawBoxCharacters; }
+	void setDrawBoxCharacters(bool v);
 	[[nodiscard]] bool passwordLock() const { return this->mPasswordLock; }
 	void setPasswordLock(bool v);
 	[[nodiscard]] qreal minimumContrast() const { return this->mMinimumContrast; }
@@ -302,6 +306,7 @@ signals:
 	void fontChanged();
 	void cursorStyleChanged();
 	void cursorBlinkChanged();
+	void drawBoxCharactersChanged();
 	void passwordLockChanged();
 	void minimumContrastChanged();
 	void passwordInputChanged();
@@ -413,7 +418,8 @@ private:
 	}
 	// A cell as it is painted.
 	struct FrameCell {
-		QString text;
+		char32_t character = 0; // the first one of `text`; 0 and space show nothing
+		QString text;           // only if the cell has more than that one
 		QColor fg;
 		QColor bg;
 		GhosttyStyle style {};
@@ -586,6 +592,8 @@ private:
 	images::Frame mFrameImages;
 	images::Writer mWriter; // everything programs write goes through it, under mTermLock
 	std::vector<FrameCell> mFrameCells; // row by row, kept to save allocations
+	cellpainter::Rects mFrameRects;
+	cellpainter::Glyphs mFrameGlyphs;
 	QTimer mAnimation; // the next frame of an animated image is due
 	GhosttyRenderStateRowIterator mRowIter = nullptr;
 	GhosttyRenderStateRowCells mRowCells = nullptr;
@@ -609,6 +617,7 @@ private:
 
 	QString mCursorStyle = QStringLiteral("block");
 	bool mCursorBlink = true;
+	bool mDrawBoxCharacters = true; // lines, blocks and Braille: ours instead of the font's
 	bool mPasswordLock = true;
 	bool mCursorBlinking = true; // as the terminal last drew it (apps can change it)
 	bool mBlinkOn = true;

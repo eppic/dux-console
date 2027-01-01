@@ -26,6 +26,7 @@ The terminal itself is [libghostty-vt](https://github.com/ghostty-org/ghostty), 
 - Tabs that can be renamed and reordered, with a dot when a program in one rings the bell
 - Search through the whole history, with regular expressions
 - Images, animated ones too, from programs that use the Kitty graphics protocol, such as yazi and mpv
+- Lines, blocks and Braille graphs join without gaps in every font and at every scale
 - Colors from DankMaterialShell, or ten presets if you do not use it; light and dark
 - See-through background, with blur if the compositor supports it
 - Drop text, files and links into the terminal

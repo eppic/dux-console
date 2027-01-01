@@ -1324,6 +1324,240 @@ private slots:
 	// ---- synchronized output ----
 
 private:
+	// ---- fast drawing of text, lines and blocks ----
+
+	static QImage paintedAtScale(TestItem* t, qreal scale) {
+		QImage img((t->size() * scale).toSize(), QImage::Format_ARGB32_Premultiplied);
+		img.fill(Qt::black);
+		QPainter painter(&img);
+		painter.scale(scale, scale);
+		t->paint(&painter);
+		return img;
+	}
+
+	// A terminal that shows exactly this, without a cursor.
+	static std::unique_ptr<TestItem> showing(const QString& text) {
+		auto t = make("sleep 30");
+		t->writeToTerminal("\x1b[?25l\x1b[H" + text.toUtf8());
+		return t;
+	}
+
+	// The pixels of a cell, as in paint().
+	static QRect cellPixels(TerminalItem* t, int col, int row, qreal scale) {
+		const QPoint from(qRound(col * t->cellWidth() * scale), qRound(row * t->cellHeight() * scale));
+		const QPoint to(qRound((col + 1) * t->cellWidth() * scale), qRound((row + 1) * t->cellHeight() * scale));
+		return {from, to - QPoint(1, 1)};
+	}
+
+private slots:
+	void textLooksAsDrawnOneByOne_data() {
+		QTest::addColumn<qreal>("scale");
+		for (const qreal scale: {1.0, 1.25, 1.5, 1.75, 2.0}) QTest::newRow(qPrintable(QString::number(scale))) << scale;
+	}
+
+	void textLooksAsDrawnOneByOne() {
+		QFETCH(qreal, scale);
+		// Characters of the font, of other fonts, wide, joined and colored ones.
+		const QStringList lines {
+		    QStringLiteral("The quick brown fox -> != fi ffl 0123 {}[]()"), QStringLiteral("ÄÖÜß éèñ Ωλμ Жщя €£ “x” … ↑→ ∑≠ ●■▲"),
+		    QStringLiteral("x漢字y 한글 é ⚡ ❤ ❯ 😀 ✓ \ue0b0"), QStringLiteral("AVAVA WAWA iiii MMMM ____ |||| ////")};
+		struct Look {
+			QByteArray codes;
+			bool bold;
+			bool italic;
+			QColor color;
+		};
+		const std::vector<Look> looks {{"", false, false, {200, 210, 220}}, {"1;", true, false, {250, 120, 90}}, {"3;", false, true, {90, 220, 90}}, {"1;3;", true, true, {90, 120, 250}}};
+		const auto t = make("sleep 30", 640, 600);
+		t->writeToTerminal("\x1b[?25l\x1b[H");
+		for (const auto& look: looks) {
+			const auto color = QByteArray::number(look.color.red()) + ";" + QByteArray::number(look.color.green()) + ";" + QByteArray::number(look.color.blue());
+			for (const auto& line: lines) t->writeToTerminal("\x1b[" + look.codes + "38;2;" + color + "m" + line.toUtf8() + "\x1b[0m\r\n");
+		}
+		const auto actual = paintedAtScale(t.get(), scale);
+
+		QImage expected(actual.size(), actual.format());
+		expected.fill(actual.pixelColor(actual.width() - 1, actual.height() - 1));
+		QPainter p(&expected);
+		p.scale(scale, scale);
+		p.setRenderHint(QPainter::TextAntialiasing, true);
+		QFont font(QStringLiteral("monospace"));
+		font.setStyleHint(QFont::Monospace);
+		font.setFixedPitch(true);
+		font.setKerning(false);
+		font.setPointSizeF(t->fontSize());
+		const qreal ascent = QFontMetricsF(font).ascent();
+		int row = 0;
+		for (const auto& look: looks) {
+			font.setBold(look.bold);
+			font.setItalic(look.italic);
+			p.setFont(font);
+			p.setPen(look.color);
+			for (const auto& line: lines) {
+				int col = 0;
+				for (const auto c: line.toUcs4()) {
+					const char32_t character = c;
+					if (c != U' ') p.drawText(QPointF(col * t->cellWidth(), row * t->cellHeight() + ascent), QString::fromUcs4(&character, 1));
+					col += (c >= 0x3000 && c < 0xe000) || c == 0x26a1 || c > 0x10000 ? 2 : 1;
+				}
+				row++;
+			}
+		}
+		p.end();
+		for (int y = 0; y < actual.height(); y++) {
+			for (int x = 0; x < actual.width(); x++) {
+				if (actual.pixel(x, y) == expected.pixel(x, y)) continue;
+				QFAIL(qPrintable(QStringLiteral("differs in column %1, row %2").arg(x / scale / t->cellWidth()).arg(y / scale / t->cellHeight())));
+			}
+		}
+	}
+
+	void linesJoinWithoutGaps_data() { textLooksAsDrawnOneByOne_data(); }
+
+	void linesJoinWithoutGaps() {
+		QFETCH(qreal, scale);
+		const auto edge = [&](TestItem* t, const QImage& img, int col, int row, Qt::Edge side) {
+			const auto r = cellPixels(t, col, row, scale);
+			QList<QRgb> out;
+			if (side == Qt::LeftEdge || side == Qt::RightEdge) for (int y = r.top(); y <= r.bottom(); y++) out << img.pixel(side == Qt::LeftEdge ? r.left() : r.right(), y);
+			else for (int x = r.left(); x <= r.right(); x++) out << img.pixel(x, side == Qt::TopEdge ? r.top() : r.bottom());
+			return out;
+		};
+		// Each group ends at this edge just like the straight line in front of it.
+		const std::vector<std::pair<Qt::Edge, QStringList>> groups {
+		    {Qt::RightEdge, {"─┌└├┬┴┼╭╰╶╾┎┖┞┟┠┭┰┱┸┹╀╁╂╃╅╉╓╙╟╥╨╫", "━┍┏┕┗┝┡┢┣┮┯┲┳┶┷┺┻┾┿╄╆╇╈╊╋╺╼", "═╒╔╘╚╞╠╤╦╧╩╪╬"}},
+		    {Qt::LeftEdge, {"─┐┘┤┬┴┼╮╯╴╼┒┚┦┧┨┮┰┲┶┸┺┾╀╁╂╄╆╊╖╜╢╥╨╫", "━┑┓┙┛┥┩┪┫┭┯┱┳┵┷┹┻┽┿╃╅╇╈╉╋╸╾", "═╕╗╛╝╡╣╤╦╧╩╪╬"}},
+		    {Qt::BottomEdge, {"│┌┐├┤┬┼╭╮╷╿┍┑┝┞┡┥┦┩┭┮┯┽┾┿╀╃╄╇╒╕╞╡╤╪", "┃┎┏┒┓┟┠┢┣┧┨┪┫┰┱┲┳╁╂╅╆╈╉╊╋╻╽", "║╓╔╖╗╟╠╢╣╥╦╫╬"}},
+		    {Qt::TopEdge, {"│└┘├┤┴┼╯╰╵╽┕┙┝┟┢┥┧┪┵┶┷┽┾┿╁╅╆╈╘╛╞╡╧╪", "┃┖┗┚┛┞┠┡┣┦┨┩┫┸┹┺┻╀╂╃╄╇╉╊╋╹╿", "║╙╚╜╝╟╠╢╣╨╩╫╬"}}};
+		for (const auto& [side, lines]: groups) {
+			for (const auto& line: lines) {
+				const auto t = showing(line);
+				const auto img = paintedAtScale(t.get(), scale);
+				auto expected = edge(t.get(), img, 0, 0, side);
+				QVERIFY(QSet<QRgb>(expected.begin(), expected.end()).size() == 2); // some of the line, some without
+				// Cells are not all equally large on a scaled screen: compare how much is drawn.
+				const auto amount = [](const QList<QRgb>& pixels) {
+					return std::ranges::count_if(pixels, [&](QRgb c) { return qGray(c) > 100; });
+				};
+				for (int i = 1; i < line.size(); i++) QVERIFY2(amount(edge(t.get(), img, i, 0, side)) == amount(expected), qPrintable(line[i]));
+			}
+		}
+
+		// Straight lines and blocks over several cells are one solid rectangle.
+		const auto solidArea = [&](const QString& text, const QRect& cells) {
+			const auto t = showing(text);
+			const auto img = paintedAtScale(t.get(), scale);
+			const auto first = cellPixels(t.get(), cells.left(), cells.top(), scale);
+			const auto last = cellPixels(t.get(), cells.right(), cells.bottom(), scale);
+			const auto color = img.pixel(first.center());
+			for (int y = first.top(); y <= last.bottom(); y++) {
+				for (int x = first.left(); x <= last.right(); x++) if (img.pixel(x, y) != color) return false;
+			}
+			return color != img.pixel(img.width() - 1, img.height() - 1);
+		};
+		QVERIFY(solidArea("███\r\n███\r\n███", {0, 0, 3, 3}));
+		QVERIFY(solidArea("▌\x1b[7m▌\x1b[0m", {0, 0, 1, 1}) == false); // the check itself works
+		QVERIFY(solidArea("\x1b[7m   \x1b[0m█\r\n█\x1b[7m   \x1b[0m", {0, 0, 4, 2}));
+		for (const auto& line: {QStringLiteral("───"), QStringLiteral("│\r\n│\r\n│")}) {
+			const auto t = showing(line);
+			const auto img = paintedAtScale(t.get(), scale);
+			const bool across = line[0] == QChar(0x2500);
+			const auto cell = cellPixels(t.get(), 0, 0, scale);
+			const auto end = cellPixels(t.get(), across ? 2 : 0, across ? 0 : 2, scale);
+			for (int i = 0; i <= (across ? end.right() : end.bottom()); i++) {
+				const auto at = across ? QPoint(i, cell.center().y()) : QPoint(cell.center().x(), i);
+				bool drawn = false;
+				for (const int off: {-1, 0, 1}) drawn |= qGray(img.pixel(across ? at + QPoint(0, off) : at + QPoint(off, 0))) > 100;
+				QVERIFY2(drawn, qPrintable(QString::number(i)));
+			}
+		}
+	}
+
+	void boxCharactersStayInTheirCell() {
+		for (const qreal scale: {1.0, 1.75}) {
+			for (char32_t c = 0x2500; c <= 0x28ff; c = c == 0x259f ? 0x2801 : c + 1) {
+				const auto text = QString::fromUcs4(&c, 1);
+				static const auto t = make("sleep 30");
+				t->writeToTerminal("\x1b[?25l\x1b[2J\x1b[2;3H" + text.toUtf8());
+				const auto img = paintedAtScale(t.get(), scale);
+				const auto cell = cellPixels(t.get(), 2, 1, scale);
+				const auto background = img.pixel(img.width() - 1, img.height() - 1);
+				bool inside = false;
+				for (int y = 0; y < cell.bottom() + 20; y++) {
+					for (int x = 0; x < cell.right() + 20; x++) {
+						if (img.pixel(x, y) == background) continue;
+						QVERIFY2(cell.contains(x, y), qPrintable(text));
+						inside = true;
+					}
+				}
+				QVERIFY2(inside, qPrintable(QStringLiteral("nothing drawn for U+%1").arg(static_cast<uint>(c), 0, 16)));
+			}
+		}
+	}
+
+	void blocksAndBraille() {
+		const auto t = showing(QStringLiteral("▀▄▌▐▖▗▘▝▙▚▛▜▞▟ ⠁⠈⡀⢀⣿"));
+		const auto img = paintedAtScale(t.get(), 1);
+		const auto at = [&](int col, qreal x, qreal y) {
+			const auto r = cellPixels(t.get(), col, 0, 1);
+			return qGray(img.pixel(r.left() + static_cast<int>(r.width() * x), r.top() + static_cast<int>(r.height() * y))) > 100;
+		};
+		// upper left, upper right, lower left, lower right
+		const QStringList quarters {"1100", "0011", "1010", "0101", "0010", "0001", "1000", "0100", "1011", "1001", "1110", "1101", "0110", "0111"};
+		for (int i = 0; i < quarters.size(); i++) {
+			QString found;
+			for (const qreal y: {0.25, 0.75}) for (const qreal x: {0.25, 0.75}) found += at(i, x, y) ? '1' : '0';
+			QCOMPARE(found, quarters[i]);
+		}
+		const auto dots = [&](int col) {
+			const auto r = cellPixels(t.get(), col, 0, 1);
+			QStringList found;
+			for (int row = 0; row < 4; row++) {
+				for (int column = 0; column < 2; column++) {
+					const QRect part(r.left() + r.width() * column / 2, r.top() + r.height() * row / 4, r.width() / 2, r.height() / 4);
+					bool any = false;
+					for (int y = part.top(); y <= part.bottom(); y++) for (int x = part.left(); x <= part.right(); x++) any |= qGray(img.pixel(x, y)) > 100;
+					if (any) found << QStringLiteral("%1%2").arg(column).arg(row);
+				}
+			}
+			return found.join(' ');
+		};
+		QCOMPARE(dots(15), "00");
+		QCOMPARE(dots(16), "10");
+		QCOMPARE(dots(17), "03");
+		QCOMPARE(dots(18), "13");
+		QCOMPARE(dots(19), "00 10 01 11 02 12 03 13");
+	}
+
+	void boxCharactersOfTheFont() {
+		const auto t = showing(QStringLiteral("│\r\n│"));
+		QVERIFY(t->drawBoxCharacters());
+		const auto ours = paintedAtScale(t.get(), 1);
+		t->setDrawBoxCharacters(false);
+		const auto fonts = paintedAtScale(t.get(), 1);
+		QVERIFY(fonts != ours);
+		QImage expected(ours.size(), ours.format());
+		expected.fill(ours.pixel(ours.width() - 1, ours.height() - 1));
+		QPainter p(&expected);
+		p.setRenderHint(QPainter::TextAntialiasing, true);
+		QFont font(QStringLiteral("monospace"));
+		font.setStyleHint(QFont::Monospace);
+		font.setFixedPitch(true);
+		font.setKerning(false);
+		font.setPointSizeF(t->fontSize());
+		p.setFont(font);
+		const auto cell = cellPixels(t.get(), 0, 0, 1);
+		QColor text;
+		for (int x = cell.left(); x <= cell.right(); x++) if (const auto c = ours.pixelColor(x, cell.center().y()); c != expected.pixelColor(0, 0)) text = c;
+		p.setPen(text);
+		for (int row = 0; row < 2; row++) p.drawText(QPointF(0, row * t->cellHeight() + QFontMetricsF(font).ascent()), QStringLiteral("│"));
+		p.end();
+		QCOMPARE(fonts, expected);
+		t->setDrawBoxCharacters(true);
+		QCOMPARE(paintedAtScale(t.get(), 1), ours);
+	}
+
+private:
 	// ---- images (Kitty graphics) ----
 
 	static QImage painted(TestItem* t) {

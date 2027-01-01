@@ -26,6 +26,10 @@ pkg_check_modules(WAYLAND REQUIRED IMPORTED_TARGET wayland-client)
 add_library(dux-console-core STATIC
     src/bell.cpp
     src/bell.hpp
+    src/boxdrawing.cpp
+    src/boxdrawing.hpp
+    src/cellpainter.cpp
+    src/cellpainter.hpp
     src/clipboardcache.cpp
     src/clipboardcache.hpp
     src/closeguard.cpp

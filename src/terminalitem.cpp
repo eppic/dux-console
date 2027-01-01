@@ -27,6 +27,7 @@
 #include <QStyleHints>
 #include <QThread>
 
+#include "boxdrawing.hpp"
 #include "clipboardcache.hpp"
 #include "contrast.hpp"
 #include "images.hpp"
@@ -564,6 +565,13 @@ void TerminalItem::setBackground(const QColor& v) {
 	this->applyColors();
 }
 
+void TerminalItem::setDrawBoxCharacters(bool v) {
+	if (v == this->mDrawBoxCharacters) return;
+	this->mDrawBoxCharacters = v;
+	emit this->drawBoxCharactersChanged();
+	this->update();
+}
+
 void TerminalItem::setPasswordLock(bool v) {
 	if (v == this->mPasswordLock) return;
 	this->mPasswordLock = v;
@@ -764,6 +772,10 @@ void TerminalItem::updateFont() {
 	this->mCellW = std::max(1.0, std::round(fm.horizontalAdvance(QLatin1Char('M'))));
 	this->mCellH = std::max(1.0, std::ceil(fm.height()));
 	this->mAscent = fm.ascent();
+	{
+		const std::lock_guard frame(this->mFrameLock);
+		this->mFrameGlyphs.setFont(this->mFont);
+	}
 	lock.unlock();
 
 	emit this->fontChanged();
@@ -1864,12 +1876,21 @@ void TerminalItem::paint(QPainter* p) {
 	p->setRenderHint(QPainter::TextAntialiasing, true);
 	if (this->mPaintsBackground) p->fillRect(QRectF(0, 0, this->width(), this->height()), defaultBg);
 
-	QFont bold = this->mFont;
-	bold.setBold(true);
-	QFont italic = this->mFont;
-	italic.setItalic(true);
-	QFont boldItalic = bold;
-	boldItalic.setItalic(true);
+	// Cells mostly start between two pixels on a scaled screen. What fills them goes to whole ones, so
+	// that neighbors touch.
+	const qreal scale = p->deviceTransform().m11();
+	const auto pixelsOf = [this, scale](int x, int y, int columns) {
+		const auto pixel = [scale](qreal v) { return qRound(v * scale); };
+		const QPoint from(pixel(this->mPaddingX + x * this->mCellW), pixel(this->mPaddingY + y * this->mCellH));
+		const QPoint to(pixel(this->mPaddingX + (x + columns) * this->mCellW), pixel(this->mPaddingY + (y + 1) * this->mCellH));
+		return QRect(from, to - QPoint(1, 1));
+	};
+	const auto styleOf = [](const FrameCell& cell) {
+		return static_cast<cellpainter::Glyphs::Style>((cell.style.flags & GHOSTTY_STYLE_FLAG_BOLD ? cellpainter::Glyphs::Bold : 0)
+		                                               | (cell.style.flags & GHOSTTY_STYLE_FLAG_ITALIC ? cellpainter::Glyphs::Italic : 0));
+	};
+	const auto textOf = [](const FrameCell& cell) { return cell.text.isEmpty() ? QString::fromUcs4(&cell.character, 1) : cell.text; };
+	const auto isBox = [this](const FrameCell& cell) { return this->mDrawBoxCharacters && cell.text.isEmpty() && boxdrawing::covers(cell.character); };
 
 	auto cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
 	ghostty_render_state_get(this->mRender, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
@@ -1913,6 +1934,7 @@ void TerminalItem::paint(QPainter* p) {
 			cell.selected = hasSelection && c >= rowSelection.start_x && c <= rowSelection.end_x;
 			cell.link = false;
 			if (allLinks) ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &cell.link);
+			cell.character = 0;
 			cell.text.clear();
 			if (wide != GHOSTTY_CELL_WIDE_SPACER_TAIL && wide != GHOSTTY_CELL_WIDE_SPACER_HEAD
 			    && !(cell.style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE)) {
@@ -1920,7 +1942,8 @@ void TerminalItem::paint(QPainter* p) {
 				GhosttyCodepointBuffer graphemes {codepoints, 16, 0};
 				const auto result = ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &graphemes);
 				if ((result == GHOSTTY_SUCCESS || result == GHOSTTY_OUT_OF_SPACE) && graphemes.len > 0 && codepoints[0] != images::Placeholder) {
-					cell.text = QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(std::min<size_t>(graphemes.len, 16)));
+					cell.character = codepoints[0];
+					if (graphemes.len > 1) cell.text = QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(std::min<size_t>(graphemes.len, 16)));
 				}
 			}
 
@@ -1929,7 +1952,7 @@ void TerminalItem::paint(QPainter* p) {
 				cell.fg = this->mSelectionText;
 				continue;
 			}
-			if (this->mMinimumContrast > 1 && !contrast::isGraphic(cell.text)) {
+			if (this->mMinimumContrast > 1 && !contrast::isGraphic(cell.character)) {
 				if (cell.fg != contrastText || cell.bg != contrastBg) {
 					contrastText = cell.fg;
 					contrastBg = cell.bg;
@@ -1940,7 +1963,7 @@ void TerminalItem::paint(QPainter* p) {
 			// After the contrast, so that faint text stays fainter than the rest.
 			if (cell.style.flags & GHOSTTY_STYLE_FLAG_FAINT) cell.fg = mix(cell.bg, cell.fg, 0.6);
 		}
-		for (; c < this->mCols; c++) row[static_cast<size_t>(c)] = FrameCell {{}, defaultFg, defaultBg, {}, 1, false};
+		for (; c < this->mCols; c++) row[static_cast<size_t>(c)] = FrameCell {0, {}, defaultFg, defaultBg, {}, 1, false};
 
 		// search matches; a selection stays on top
 		if (this->mFrameShowsMatches) {
@@ -1976,16 +1999,36 @@ void TerminalItem::paint(QPainter* p) {
 			const auto bg = row[static_cast<size_t>(x)].bg;
 			int end = x + 1;
 			while (end < this->mCols && row[static_cast<size_t>(end)].bg == bg) end++;
-			if (bg != defaultBg) {
-				p->fillRect(QRectF(this->mPaddingX + x * this->mCellW, y, (end - x) * this->mCellW, this->mCellH), bg);
-			}
+			if (bg != defaultBg) this->mFrameRects.add(pixelsOf(x, r, end - x), bg);
 			x = end;
 		}
 	}
 
+	this->mFrameRects.flush(p, scale);
+
 	this->mFrameImages.paint(p, GHOSTTY_IMAGE_LAYER_BELOW_TEXT, imageGeometry);
 
-	// glyphs and decorations
+	// glyphs
+	for (int r = 0; r < rows; r++) {
+		for (int x = 0; x < this->mCols; x++) {
+			const auto& cell = this->mFrameCells[static_cast<size_t>(r) * cols + static_cast<size_t>(x)];
+			if (cell.character == 0 || (cell.character == U' ' && cell.text.isEmpty())) continue;
+			if (isBox(cell)) {
+				boxdrawing::draw(cell.character, pixelsOf(x, r, 1), cell.fg, this->mFrameRects);
+				continue;
+			}
+			const QPointF at(x * this->mCellW, r * this->mCellH);
+			const auto style = styleOf(cell);
+			if (cell.text.isEmpty() && this->mFrameGlyphs.add(cell.character, style, cell.fg, at)) continue;
+			p->setFont(this->mFrameGlyphs.font(style));
+			p->setPen(cell.fg);
+			p->drawText(QPointF(this->mPaddingX, this->mPaddingY + this->mAscent) + at, textOf(cell));
+		}
+	}
+	this->mFrameRects.flush(p, scale);
+	this->mFrameGlyphs.flush(p, QPointF(this->mPaddingX, this->mPaddingY + this->mAscent));
+
+	// decorations
 	for (int r = 0; r < rows; r++) {
 		const qreal y = this->mPaddingY + r * this->mCellH;
 		const auto row = std::span(this->mFrameCells).subspan(static_cast<size_t>(r) * cols, cols);
@@ -1994,14 +2037,6 @@ void TerminalItem::paint(QPainter* p) {
 			const qreal cx = this->mPaddingX + x * this->mCellW;
 			const qreal w = cell.width * this->mCellW;
 			const auto flags = cell.style.flags;
-
-			if (!cell.text.isEmpty() && cell.text != QLatin1String(" ")) {
-				const bool isBold = flags & GHOSTTY_STYLE_FLAG_BOLD;
-				const bool isItalic = flags & GHOSTTY_STYLE_FLAG_ITALIC;
-				p->setFont(isBold ? (isItalic ? boldItalic : bold) : (isItalic ? italic : this->mFont));
-				p->setPen(cell.fg);
-				p->drawText(QPointF(cx, y + this->mAscent), cell.text);
-			}
 
 			const int underline = GHOSTTY_STYLE_UNDERLINE(cell.style);
 			if (cell.link && underline != GHOSTTY_SGR_UNDERLINE_SINGLE) {
@@ -2083,10 +2118,13 @@ void TerminalItem::paint(QPainter* p) {
 				p->drawRect(QRectF(x + 0.5, y + 0.5, w - 1, this->mCellH - 1));
 			} else {
 				p->fillRect(QRectF(x, y, w, this->mCellH), color);
-				if (!cursorCell.text.isEmpty() && cursorCell.text != QLatin1String(" ")) {
-					p->setFont(cursorCell.style.flags & GHOSTTY_STYLE_FLAG_BOLD ? bold : this->mFont);
+				if (isBox(cursorCell)) {
+					boxdrawing::draw(cursorCell.character, pixelsOf(col, cursor.viewport_y, width), defaultBg, this->mFrameRects);
+					this->mFrameRects.flush(p, scale);
+				} else if (cursorCell.character != 0) {
+					p->setFont(this->mFrameGlyphs.font(styleOf(cursorCell)));
 					p->setPen(defaultBg);
-					p->drawText(QPointF(x, y + this->mAscent), cursorCell.text);
+					p->drawText(QPointF(x, y + this->mAscent), textOf(cursorCell));
 				}
 			}
 			break;

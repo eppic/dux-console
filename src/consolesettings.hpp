@@ -56,6 +56,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString bell READ bell NOTIFY changed)
 	Q_PROPERTY(bool programNotify READ programNotify NOTIFY changed)
 	Q_PROPERTY(bool progressBar READ progressBar NOTIFY changed)
+	Q_PROPERTY(bool drawBoxCharacters READ drawBoxCharacters NOTIFY changed)
 	Q_PROPERTY(bool passwordLock READ passwordLock NOTIFY changed)
 	Q_PROPERTY(bool passwordNotify READ passwordNotify NOTIFY changed)
 	Q_PROPERTY(bool pasteProtection READ pasteProtection NOTIFY changed)
@@ -124,6 +125,7 @@ public:
 		QString bell = QStringLiteral("visual"); // visual | sound | both | off: visual marks the tab and the window
 		bool programNotify = true;  // notifications that programs ask for (OSC 9, OSC 777)
 		bool progressBar = true;    // the progress programs report (OSC 9;4), in the terminal or its tab
+		bool drawBoxCharacters = true; // lines, blocks and Braille drawn by us, not the font
 		bool passwordLock = true;   // a lock in place of the cursor while a program asks for a password
 		bool passwordNotify = true; // a notification when that happens in a tab nobody looks at
 		bool pasteProtection = true; // ask before pasting text that could run commands on its own
@@ -191,6 +193,7 @@ public:
 	[[nodiscard]] QString bell() const { return this->mValues.bell; }
 	[[nodiscard]] bool programNotify() const { return this->mValues.programNotify; }
 	[[nodiscard]] bool progressBar() const { return this->mValues.progressBar; }
+	[[nodiscard]] bool drawBoxCharacters() const { return this->mValues.drawBoxCharacters; }
 	[[nodiscard]] bool passwordLock() const { return this->mValues.passwordLock; }
 	[[nodiscard]] bool passwordNotify() const { return this->mValues.passwordNotify; }
 	[[nodiscard]] bool pasteProtection() const { return this->mValues.pasteProtection; }

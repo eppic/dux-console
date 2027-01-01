@@ -115,6 +115,13 @@ SettingsPage {
             keywords: I18n.tr("clipboard insert protection warning confirm multiline", "settings search keywords, space separated, add synonyms in your language")
         }
 
+        SwitchRow {
+            text: I18n.tr("Draw Box Characters", "setting name")
+            settingKey: "drawBoxCharacters"
+            description: I18n.tr("Lines, blocks and dot patterns of programs join without gaps. When off, they come from the font", "setting description")
+            keywords: I18n.tr("border frame table braille graph glyph", "settings search keywords, space separated, add synonyms in your language")
+        }
+
         InputRow {
             title: I18n.tr("Image Memory", "setting name")
             settingKey: "imageMemory"

@@ -531,6 +531,13 @@ private slots:
 		QCOMPARE(problems.size(), 1);
 	}
 
+	void boxCharacters() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.drawBoxCharacters);
+		QVERIFY(ConsoleSettings::parse(R"({"drawBoxCharacters": false})", v));
+		QVERIFY(!v.drawBoxCharacters);
+	}
+
 	void mouseShiftCaptureModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.mouseShiftCapture, QString("app"));

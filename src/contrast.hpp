@@ -14,8 +14,8 @@ namespace contrast {
 // not enough room. Ratios above 4.5 cannot be reached on every background; the best one is used then.
 [[nodiscard]] QColor readable(const QColor& text, const QColor& background, double minimum);
 
-// Whether a cell's text is a part of a picture (box drawing, blocks, Powerline shapes). These join with
+// Whether a character is a part of a picture (box drawing, blocks, Powerline shapes). These join with
 // the backgrounds next to them, so their colors have to stay.
-[[nodiscard]] bool isGraphic(const QString& text);
+[[nodiscard]] bool isGraphic(char32_t c);
 
 } // namespace contrast
