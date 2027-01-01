@@ -931,7 +931,7 @@ void TerminalItem::addShellIntegration(const QString& program, QStringList& args
 
 void TerminalItem::writeToTerminal(const QByteArray& bytes) {
 	const auto lock = this->lockTerminal();
-	ghostty_terminal_vt_write(this->mTerm, reinterpret_cast<const uint8_t*>(bytes.constData()), static_cast<size_t>(bytes.size()));
+	this->mWriter.write(this->mTerm, bytes.constData(), static_cast<size_t>(bytes.size()));
 	this->mGeneration++;
 	this->terminalChanged();
 }
@@ -939,7 +939,7 @@ void TerminalItem::writeToTerminal(const QByteArray& bytes) {
 void TerminalItem::onPtyOutput(const char* data, size_t len) {
 	{
 		const auto lock = this->lockTerminal();
-		ghostty_terminal_vt_write(this->mTerm, reinterpret_cast<const uint8_t*>(data), len);
+		this->mWriter.write(this->mTerm, data, len);
 		this->mGeneration++;
 	}
 	// However much arrives, the UI hears about it once per event-loop turn.

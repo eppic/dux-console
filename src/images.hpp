@@ -74,4 +74,25 @@ public:
 	Q_DISABLE_COPY_MOVE(Frame)
 };
 
+// Passes on what programs write. libghostty-vt (1.1.0) scrolls by one screen at most to make room
+// for an image, so text after a taller one would be drawn on it. This scrolls the rest of the way.
+class Writer {
+public:
+	// Needs the lock of the terminal.
+	void write(GhosttyTerminal terminal, const char* data, size_t len);
+
+private:
+	struct Cursor {
+		uint16_t x = 0;
+		uint16_t y = 0;
+	};
+	void makeRoom(GhosttyTerminal terminal);
+
+	// How far into ESC _ G ... ESC \ the output is. It can arrive in pieces of any size.
+	enum class State { Text, Escape, Apc, Command, CommandEscape };
+	State mState = State::Text;
+	Cursor mCursor;          // where the current command found the cursor
+	uint64_t mGeneration = 0; // of all images, before the current command
+};
+
 } // namespace images

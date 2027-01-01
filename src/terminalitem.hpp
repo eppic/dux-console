@@ -584,6 +584,7 @@ private:
 	GhosttyRenderState mRender = nullptr;
 	int mFrameTop = 0; // the screen row at the top of the frame
 	images::Frame mFrameImages;
+	images::Writer mWriter; // everything programs write goes through it, under mTermLock
 	std::vector<FrameCell> mFrameCells; // row by row, kept to save allocations
 	QTimer mAnimation; // the next frame of an animated image is due
 	GhosttyRenderStateRowIterator mRowIter = nullptr;

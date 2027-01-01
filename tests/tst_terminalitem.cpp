@@ -1389,6 +1389,33 @@ private slots:
 		QVERIFY(isText());
 	}
 
+	void textGoesBelowTallImages() {
+		// As `kitten icat` does it; the output can arrive in pieces of any size.
+		for (const int piece : {0, 1, 7}) {
+			for (const int startRow : {1, 5, 1000}) {
+				const auto t = make("sleep 30");
+				const int rows = static_cast<int>(t->screenText().count('\n')) + 1;
+				const auto write = [&](const QByteArray& bytes) {
+					if (piece == 0) t->writeToTerminal(bytes);
+					else for (qsizetype i = 0; i < bytes.size(); i += piece) t->writeToTerminal(bytes.mid(i, piece));
+				};
+				const auto red = QColor(200, 0, 0);
+				for (const int height : {rows - 1, rows, 2 * rows, 2 * rows + 1, 4 * rows}) {
+					const auto size = QByteArray::number(height);
+					write("\x1b[" + QByteArray::number(startRow) + ";1H" + image("a=T,f=24,s=1,v=1,c=3,q=2,r=" + size, solid(1, 1, red)) + "\r\nend");
+					const int last = static_cast<int>(t->screenText().split('\n').indexOf(QStringLiteral("end")));
+					QVERIFY2(last > 0, size.constData());
+					QCOMPARE(paintedAt(t.get(), 2, last - 1), red);
+					QVERIFY2(paintedAt(t.get(), 2, last) != red, size.constData());
+					write("\x1b_Ga=d,d=A,q=2\x1b\\\x1b[2J");
+				}
+				// One that leaves the cursor alone scrolls nothing.
+				write("\x1b[H\x1b[2Jtop\x1b[1000;1H" + image("a=T,C=1,f=24,s=1,v=1,c=3,q=2,r=200", solid(1, 1, red)));
+				QVERIFY(t->screenText().startsWith(QStringLiteral("top")));
+			}
+		}
+	}
+
 	void laterImagesAreOnTop() {
 		const auto t = make("sleep 30");
 		// Without IDs, as mpv sends the frames of a video.

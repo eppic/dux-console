@@ -207,4 +207,115 @@ void Frame::paint(QPainter* p, GhosttyImageLayer layer, const Geometry& geometry
 	p->restore();
 }
 
+namespace {
+
+template<typename T>
+T terminalValue(GhosttyTerminal terminal, GhosttyTerminalData data) {
+	T value {};
+	ghostty_terminal_get(terminal, data, &value);
+	return value;
+}
+
+uint64_t imagesGeneration(GhosttyTerminal terminal) {
+	uint64_t generation = 0;
+	const auto graphics = terminalValue<GhosttyKittyGraphics>(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS);
+	if (graphics) ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &generation);
+	return generation;
+}
+
+} // namespace
+
+void Writer::write(GhosttyTerminal terminal, const char* data, size_t len) {
+	constexpr char Esc = '\x1b';
+	const char* const end = data + len;
+	const char* written = data;
+	const auto writeUntil = [&](const char* to) {
+		if (to > written) ghostty_terminal_vt_write(terminal, reinterpret_cast<const uint8_t*>(written), static_cast<size_t>(to - written));
+		written = to;
+	};
+
+	for (const char* at = data; at < end; at++) {
+		switch (this->mState) {
+		case State::Text:
+		case State::Command:
+			at = static_cast<const char*>(std::memchr(at, Esc, static_cast<size_t>(end - at)));
+			if (!at) {
+				writeUntil(end);
+				return;
+			}
+			if (this->mState == State::Text) {
+				this->mState = State::Escape;
+				break;
+			}
+			// The terminal runs the command at this ESC already.
+			writeUntil(at);
+			this->mCursor = {terminalValue<uint16_t>(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_X), terminalValue<uint16_t>(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y)};
+			this->mGeneration = imagesGeneration(terminal);
+			this->mState = State::CommandEscape;
+			break;
+		case State::Escape:
+			this->mState = *at == '_' ? State::Apc : *at == Esc ? State::Escape : State::Text;
+			break;
+		case State::Apc:
+			this->mState = *at == 'G' ? State::Command : *at == Esc ? State::Escape : State::Text;
+			break;
+		case State::CommandEscape:
+			if (*at == '\\') {
+				writeUntil(at + 1);
+				this->makeRoom(terminal);
+			}
+			this->mState = *at == '_' ? State::Apc : *at == Esc ? State::Escape : State::Text;
+			break;
+		}
+	}
+	writeUntil(end);
+}
+
+// After a command: if it placed an image and the scrolling stopped early, scrolls on.
+void Writer::makeRoom(GhosttyTerminal terminal) {
+	if (imagesGeneration(terminal) == this->mGeneration) return;
+	// Full-screen programs have no history to scroll into and place images themselves.
+	if (terminalValue<GhosttyTerminalScreen>(terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) return;
+	const int64_t rows = terminalValue<uint16_t>(terminal, GHOSTTY_TERMINAL_DATA_ROWS);
+	const int64_t cursor = terminalValue<uint16_t>(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y);
+	if (cursor != rows - 1) return;
+
+	const auto graphics = terminalValue<GhosttyKittyGraphics>(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS);
+	const auto top = static_cast<int64_t>(terminalValue<size_t>(terminal, GHOSTTY_TERMINAL_DATA_TOTAL_ROWS)) - rows;
+	GhosttyKittyGraphicsPlacementIterator it = nullptr;
+	if (ghostty_kitty_graphics_placement_iterator_new(nullptr, &it) != GHOSTTY_SUCCESS) return;
+	uint64_t newest = 0;
+	int64_t missing = 0;
+	if (ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR, &it) == GHOSTTY_SUCCESS) {
+		while (ghostty_kitty_graphics_placement_next(it)) {
+			uint32_t id = 0;
+			uint64_t generation = 0;
+			ghostty_kitty_graphics_placement_get(it, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, &id);
+			const auto image = ghostty_kitty_graphics_image(graphics, id);
+			if (!image) continue;
+			ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_GENERATION, &generation);
+			if (generation < newest) continue;
+
+			GhosttySelection area {};
+			GhosttyPointCoordinate start {};
+			uint32_t width = 0;
+			uint32_t height = 0;
+			if (ghostty_kitty_graphics_placement_rect(it, image, terminal, &area) != GHOSTTY_SUCCESS
+			    || ghostty_terminal_point_from_grid_ref(terminal, &area.start, GHOSTTY_POINT_TAG_SCREEN, &start) != GHOSTTY_SUCCESS
+			    || ghostty_kitty_graphics_placement_grid_size(it, image, terminal, &width, &height) != GHOSTTY_SUCCESS) continue;
+			// Starts where the cursor was, and has moved up by exactly the one screen.
+			const int64_t row = static_cast<int64_t>(start.y) - top;
+			if (start.x != this->mCursor.x || row != this->mCursor.y - rows) continue;
+			newest = generation;
+			missing = row + height - 1 - cursor;
+		}
+	}
+	ghostty_kitty_graphics_placement_iterator_free(it);
+
+	// An image has at most 10000 pixels per side, but a program can ask for any number of rows.
+	constexpr int64_t MaxRows = 1000;
+	static constexpr char Index[] = "\x1b" "D"; // one line down, in the same column
+	for (int64_t i = std::min(missing, MaxRows); i > 0; i--) ghostty_terminal_vt_write(terminal, reinterpret_cast<const uint8_t*>(Index), 2);
+}
+
 } // namespace images
