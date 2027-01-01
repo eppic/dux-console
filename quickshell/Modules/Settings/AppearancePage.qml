@@ -93,6 +93,13 @@ SettingsPage {
             unit: "pt"
         }
 
+        SwitchRow {
+            text: I18n.tr("Ligatures", "setting name, joined characters of a font")
+            settingKey: "ligatures"
+            description: I18n.tr("Joins characters such as -> and !=, if the font has shapes for them", "setting description")
+            keywords: I18n.tr("arrows symbols joined font features", "settings search keywords, space separated, add synonyms in your language")
+        }
+
         ChoiceRow {
             text: I18n.tr("Minimum Contrast", "setting name")
             settingKey: "minimumContrast"

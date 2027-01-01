@@ -572,6 +572,13 @@ void TerminalItem::setDrawBoxCharacters(bool v) {
 	this->update();
 }
 
+void TerminalItem::setLigatures(bool v) {
+	if (v == this->mLigatures) return;
+	this->mLigatures = v;
+	emit this->ligaturesChanged();
+	this->update();
+}
+
 void TerminalItem::setPasswordLock(bool v) {
 	if (v == this->mPasswordLock) return;
 	this->mPasswordLock = v;
@@ -2009,7 +2016,16 @@ void TerminalItem::paint(QPainter* p) {
 	this->mFrameImages.paint(p, GHOSTTY_IMAGE_LAYER_BELOW_TEXT, imageGeometry);
 
 	// glyphs
+	const bool cursorShown = cursor.visible && !this->mEnded && cursor.viewport_has_value;
+	std::u32string word;
 	for (int r = 0; r < rows; r++) {
+		// What may be drawn together with its neighbors. The character at the cursor stands alone, so that
+		// it can be told apart while editing.
+		const auto joins = [&](int x, const FrameCell& cell) {
+			return cell.character > U' ' && cell.text.isEmpty() && cell.width == 1 && !isBox(cell)
+			    && !(cursorShown && cursor.viewport_y == r && cursor.viewport_x == x)
+			    && this->mFrameGlyphs.has(cell.character, styleOf(cell));
+		};
 		for (int x = 0; x < this->mCols; x++) {
 			const auto& cell = this->mFrameCells[static_cast<size_t>(r) * cols + static_cast<size_t>(x)];
 			if (cell.character == 0 || (cell.character == U' ' && cell.text.isEmpty())) continue;
@@ -2019,6 +2035,19 @@ void TerminalItem::paint(QPainter* p) {
 			}
 			const QPointF at(x * this->mCellW, r * this->mCellH);
 			const auto style = styleOf(cell);
+			if (this->mLigatures && joins(x, cell)) {
+				word.assign(1, cell.character);
+				for (int next = x + 1; next < this->mCols; next++) {
+					const auto& other = this->mFrameCells[static_cast<size_t>(r) * cols + static_cast<size_t>(next)];
+					if (styleOf(other) != style || other.fg != cell.fg || !joins(next, other)) break;
+					word += other.character;
+				}
+				if (word.size() > 1) {
+					this->mFrameGlyphs.addJoined(word, style, cell.fg, at, this->mCellW);
+					x += static_cast<int>(word.size()) - 1;
+					continue;
+				}
+			}
 			if (cell.text.isEmpty() && this->mFrameGlyphs.add(cell.character, style, cell.fg, at)) continue;
 			p->setFont(this->mFrameGlyphs.font(style));
 			p->setPen(cell.fg);

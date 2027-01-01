@@ -33,6 +33,7 @@ class TerminalItem: public QQuickPaintedItem {
 	// Text gets at least this contrast ratio to its background, 1 leaves all colors as they are.
 	Q_PROPERTY(qreal minimumContrast READ minimumContrast WRITE setMinimumContrast NOTIFY minimumContrastChanged)
 	Q_PROPERTY(bool drawBoxCharacters READ drawBoxCharacters WRITE setDrawBoxCharacters NOTIFY drawBoxCharactersChanged)
+	Q_PROPERTY(bool ligatures READ ligatures WRITE setLigatures NOTIFY ligaturesChanged)
 	Q_PROPERTY(bool passwordLock READ passwordLock WRITE setPasswordLock NOTIFY passwordLockChanged)
 	Q_PROPERTY(bool passwordInput READ passwordInput NOTIFY passwordInputChanged)
 	// What the program reports about its work (OSC 9;4): "" for nothing, "normal", "error", "paused" or
@@ -166,6 +167,8 @@ public:
 	void setCursorBlink(bool v);
 	[[nodiscard]] bool drawBoxCharacters() const { return this->mDrawBoxCharacters; }
 	void setDrawBoxCharacters(bool v);
+	[[nodiscard]] bool ligatures() const { return this->mLigatures; }
+	void setLigatures(bool v);
 	[[nodiscard]] bool passwordLock() const { return this->mPasswordLock; }
 	void setPasswordLock(bool v);
 	[[nodiscard]] qreal minimumContrast() const { return this->mMinimumContrast; }
@@ -307,6 +310,7 @@ signals:
 	void cursorStyleChanged();
 	void cursorBlinkChanged();
 	void drawBoxCharactersChanged();
+	void ligaturesChanged();
 	void passwordLockChanged();
 	void minimumContrastChanged();
 	void passwordInputChanged();
@@ -618,6 +622,7 @@ private:
 	QString mCursorStyle = QStringLiteral("block");
 	bool mCursorBlink = true;
 	bool mDrawBoxCharacters = true; // lines, blocks and Braille: ours instead of the font's
+	bool mLigatures = true;         // neighbors in the shapes the font has for them together
 	bool mPasswordLock = true;
 	bool mCursorBlinking = true; // as the terminal last drew it (apps can change it)
 	bool mBlinkOn = true;

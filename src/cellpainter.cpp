@@ -1,12 +1,16 @@
 #include "cellpainter.hpp"
 
+#include <QFontMetricsF>
 #include <QGlyphRun>
 #include <QImage>
 #include <QPaintEngine>
 #include <QPainter>
 #include <QPixmap>
 #include <QRawFont>
+#include <QTextLayout>
+#include <QTextOption>
 #include <algorithm>
+#include <cmath>
 
 namespace cellpainter {
 
@@ -116,7 +120,9 @@ void Glyphs::setFont(const QFont& font) {
 		if (style & Bold) variant.setBold(true);
 		if (style & Italic) variant.setItalic(true);
 		this->mKnown.at(style).clear();
+		this->mWords.at(style).clear();
 	}
+	this->mWordsSize = 0;
 }
 
 uint32_t Glyphs::glyphOf(char32_t character, Style style) {
@@ -135,6 +141,11 @@ uint32_t Glyphs::glyphOf(char32_t character, Style style) {
 bool Glyphs::add(char32_t character, Style style, const QColor& color, const QPointF& position) {
 	const auto glyph = this->glyphOf(character, style);
 	if (glyph == 0) return false;
+	this->put(glyph, style, color, position);
+	return true;
+}
+
+void Glyphs::put(uint32_t glyph, Style style, const QColor& color, const QPointF& position) {
 	const uint64_t key = static_cast<uint64_t>(color.rgba()) << 2 | style;
 	if (!this->mLast || key != this->mLastKey) {
 		this->mLast = &this->mBatches[key];
@@ -144,7 +155,65 @@ bool Glyphs::add(char32_t character, Style style, const QColor& color, const QPo
 	}
 	this->mLast->glyphs.push_back(glyph);
 	this->mLast->positions.push_back(position);
-	return true;
+}
+
+void Glyphs::addJoined(std::u32string_view text, Style style, const QColor& color, const QPointF& position, qreal step) {
+	auto& words = this->mWords.at(style);
+	auto it = words.find(text);
+	if (it == words.end()) {
+		constexpr size_t Most = 200000; // many screens full
+		if (this->mWordsSize + text.size() > Most) {
+			for (auto& all: this->mWords) all.clear();
+			this->mWordsSize = 0;
+		}
+		this->mWordsSize += text.size();
+		it = words.emplace(std::u32string(text), this->join(text, style)).first;
+	}
+	if (it->second.empty()) {
+		for (size_t i = 0; i < text.size(); i++) this->add(text[i], style, color, position + QPointF(static_cast<qreal>(i) * step, 0));
+		return;
+	}
+	for (const auto& part: it->second) this->put(part.glyph, style, color, position + QPointF(part.cell * step, 0) + part.offset);
+}
+
+std::vector<Glyphs::Joined> Glyphs::join(std::u32string_view text, Style style) {
+	const auto& font = this->mFonts.at(style);
+	const auto string = QString::fromUcs4(text.data(), static_cast<qsizetype>(text.size()));
+	std::vector<int> cells; // by UTF-16 unit
+	cells.reserve(static_cast<size_t>(string.size()));
+	for (size_t i = 0; i < text.size(); i++) cells.insert(cells.end(), QChar::requiresSurrogates(text[i]) ? 2 : 1, static_cast<int>(i));
+
+	QTextLayout layout(string, font);
+	QTextOption option;
+	option.setTextDirection(Qt::LeftToRight);
+	option.setWrapMode(QTextOption::NoWrap);
+	layout.setTextOption(option);
+	layout.beginLayout();
+	auto line = layout.createLine();
+	line.setLineWidth(1e6);
+	layout.endLayout();
+
+	const auto raw = QRawFont::fromFont(font);
+	const qreal advance = QFontMetricsF(font).horizontalAdvance(QLatin1Char('M'));
+	const auto exact = [](qreal v) { return std::abs(v) < 0.01 ? 0.0 : v; };
+	std::vector<Joined> out;
+	bool changed = false;
+	const auto runs = layout.glyphRuns(-1, -1, QTextLayout::RetrieveGlyphIndexes | QTextLayout::RetrieveGlyphPositions | QTextLayout::RetrieveStringIndexes);
+	for (const auto& run: runs) {
+		const auto glyphs = run.glyphIndexes();
+		const auto positions = run.positions();
+		const auto indexes = run.stringIndexes();
+		if (run.rawFont() != raw || indexes.size() != glyphs.size() || positions.size() != glyphs.size()) return {};
+		for (qsizetype i = 0; i < glyphs.size(); i++) {
+			if (glyphs[i] == 0 || indexes[i] < 0 || indexes[i] >= static_cast<qsizetype>(cells.size())) return {};
+			const int cell = cells[static_cast<size_t>(indexes[i])];
+			const QPointF offset(exact(positions[i].x() - cell * advance), exact(positions[i].y() - line.y() - line.ascent()));
+			changed = changed || !offset.isNull() || glyphs[i] != this->glyphOf(text[static_cast<size_t>(cell)], style);
+			out.push_back({glyphs[i], cell, offset});
+		}
+	}
+	if (!changed && out.size() == text.size()) out.clear();
+	return out;
 }
 
 void Glyphs::flush(QPainter* p, const QPointF& origin) {

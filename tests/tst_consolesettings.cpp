@@ -538,6 +538,13 @@ private slots:
 		QVERIFY(!v.drawBoxCharacters);
 	}
 
+	void ligatures() {
+		ConsoleSettings::Values v;
+		QVERIFY(v.ligatures);
+		QVERIFY(ConsoleSettings::parse(R"({"ligatures": false})", v));
+		QVERIFY(!v.ligatures);
+	}
+
 	void mouseShiftCaptureModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.mouseShiftCapture, QString("app"));

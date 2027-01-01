@@ -3,6 +3,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QImage>
 #include <QKeyEvent>
@@ -1369,6 +1370,7 @@ private slots:
 		};
 		const std::vector<Look> looks {{"", false, false, {200, 210, 220}}, {"1;", true, false, {250, 120, 90}}, {"3;", false, true, {90, 220, 90}}, {"1;3;", true, true, {90, 120, 250}}};
 		const auto t = make("sleep 30", 640, 600);
+		t->setLigatures(false); // the font may have some
 		t->writeToTerminal("\x1b[?25l\x1b[H");
 		for (const auto& look: looks) {
 			const auto color = QByteArray::number(look.color.red()) + ";" + QByteArray::number(look.color.green()) + ";" + QByteArray::number(look.color.blue());
@@ -1410,6 +1412,94 @@ private slots:
 				QFAIL(qPrintable(QStringLiteral("differs in column %1, row %2").arg(x / scale / t->cellWidth()).arg(y / scale / t->cellHeight())));
 			}
 		}
+	}
+
+	void ligaturesOfTheFont_data() {
+		QTest::addColumn<QString>("family");
+		QTest::addColumn<qreal>("scale");
+		for (const auto* family: {"Fira Code", "JetBrainsMono Nerd Font"}) {
+			for (const qreal scale: {1.0, 1.75}) QTest::addRow("%s %g", family, scale) << QString(family) << scale;
+		}
+	}
+
+	void ligaturesOfTheFont() {
+		QFETCH(QString, family);
+		QFETCH(qreal, scale);
+		if (!QFontDatabase::hasFamily(family)) QSKIP("This font is not installed");
+
+		// The characters are exactly as wide as the cells then.
+		const qreal size = family == "Fira Code" ? 10 : 11;
+		const auto shown = [&](const QByteArray& text, bool ligatures) {
+			const auto t = make("sleep 30");
+			t->setFontFamily(family);
+			t->setFontSize(size);
+			t->setLigatures(ligatures);
+			t->writeToTerminal("\x1b[?25l\x1b[H" + text);
+			return paintedAtScale(t.get(), scale);
+		};
+		// Looks like the whole text drawn by Qt at once, in every style.
+		for (const auto& [codes, bold, italic]: std::vector<std::tuple<QByteArray, bool, bool>> {{"0", false, false}, {"1", true, false}, {"3", false, true}, {"1;3", true, true}}) {
+			const auto text = QStringLiteral("a->b != === <=> |> www x::y");
+			const auto t = make("sleep 30");
+			t->setFontFamily(family);
+			t->setFontSize(size);
+			QVERIFY(t->ligatures());
+			t->writeToTerminal("\x1b[?25l\x1b[H\x1b[" + codes + ";38;2;200;210;220m" + text.toUtf8());
+			const auto actual = paintedAtScale(t.get(), scale);
+			QImage expected(actual.size(), actual.format());
+			expected.fill(actual.pixelColor(actual.width() - 1, actual.height() - 1));
+			QPainter p(&expected);
+			p.scale(scale, scale);
+			QFont font(family);
+			font.setStyleHint(QFont::Monospace);
+			font.setFixedPitch(true);
+			font.setKerning(false);
+			font.setPointSizeF(t->fontSize());
+			const qreal ascent = QFontMetricsF(font).ascent();
+			QCOMPARE(QFontMetricsF(font).horizontalAdvance(QLatin1Char('M')), t->cellWidth());
+			font.setBold(bold);
+			font.setItalic(italic);
+			p.setFont(font);
+			p.setPen(QColor(200, 210, 220));
+			int col = 0;
+			for (const auto& word: text.split(' ')) {
+				p.drawText(QPointF(col * t->cellWidth(), ascent), word);
+				col += static_cast<int>(word.size()) + 1;
+			}
+			p.end();
+			QCOMPARE(actual, expected);
+			QVERIFY(actual != shown("\x1b[" + codes + ";38;2;200;210;220m" + text.toUtf8(), false));
+		}
+
+		// Not across colors, styles, spaces and wide characters.
+		const auto same = [&](const QByteArray& text) { return shown(text, true) == shown(text, false); };
+		QVERIFY(!same("!="));
+		QVERIFY(same("\x1b[31m!\x1b[32m="));
+		QVERIFY(same("!\x1b[1m="));
+		QVERIFY(same("! ="));
+		QVERIFY(same("!\xe6\xbc\xa2="));
+		QVERIFY(same("!\r\n="));
+		QVERIFY(!same("!\x1b[41m=")); // another background is fine
+
+		// Taken apart at the cursor, whatever it stands on, and only there.
+		const auto t = make("sleep 30");
+		t->setFontFamily(family);
+		t->writeToTerminal("\x1b[H!=  !=\x1b[6 q");
+		const auto at = [&](int col, bool ligatures) {
+			t->setLigatures(ligatures);
+			t->writeToTerminal("\x1b[1;" + QByteArray::number(col + 1) + "H");
+			return paintedAtScale(t.get(), scale);
+		};
+		const auto cells = [&](const QImage& img, int from) {
+			return img.copy(cellPixels(t.get(), from, 0, scale).united(cellPixels(t.get(), from + 1, 0, scale)));
+		};
+		for (const int col: {0, 1}) {
+			QCOMPARE(cells(at(col, true), 0), cells(at(col, false), 0));
+			QVERIFY(cells(at(col, true), 4) != cells(at(col, false), 4));
+		}
+		QVERIFY(cells(at(3, true), 0) != cells(at(3, false), 0));
+		t->writeToTerminal("\x1b[?25l"); // a hidden cursor leaves them alone
+		QVERIFY(cells(at(0, true), 0) != cells(at(0, false), 0));
 	}
 
 	void linesJoinWithoutGaps_data() { textLooksAsDrawnOneByOne_data(); }

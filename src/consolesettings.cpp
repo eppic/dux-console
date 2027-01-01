@@ -212,6 +212,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.flag("programNotify", v.programNotify);
 	r.flag("progressBar", v.progressBar);
 	r.flag("drawBoxCharacters", v.drawBoxCharacters);
+	r.flag("ligatures", v.ligatures);
 	r.flag("passwordLock", v.passwordLock);
 	r.flag("passwordNotify", v.passwordNotify);
 	r.flag("pasteProtection", v.pasteProtection);
@@ -343,6 +344,7 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"programNotify", v.programNotify},
 	    {"progressBar", v.progressBar},
 	    {"drawBoxCharacters", v.drawBoxCharacters},
+	    {"ligatures", v.ligatures},
 	    {"passwordLock", v.passwordLock},
 	    {"passwordNotify", v.passwordNotify},
 	    {"pasteProtection", v.pasteProtection},

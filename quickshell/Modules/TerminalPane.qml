@@ -23,6 +23,7 @@ TerminalView {
     cursorStyle: AppSettings.cursorStyle
     cursorBlink: AppSettings.cursorBlink
     drawBoxCharacters: AppSettings.drawBoxCharacters
+    ligatures: AppSettings.ligatures
     passwordLock: AppSettings.passwordLock
     scrollbackLines: AppSettings.scrollbackLines
     scrollbackMemory: AppSettings.scrollbackMemory

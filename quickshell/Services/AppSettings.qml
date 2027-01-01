@@ -52,6 +52,7 @@ Singleton {
     readonly property bool programNotify: config.programNotify
     readonly property bool progressBar: config.progressBar
     readonly property bool drawBoxCharacters: config.drawBoxCharacters
+    readonly property bool ligatures: config.ligatures
     readonly property bool passwordLock: config.passwordLock
     readonly property bool passwordNotify: config.passwordNotify
     readonly property bool pasteProtection: config.pasteProtection
