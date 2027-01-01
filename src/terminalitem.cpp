@@ -813,7 +813,7 @@ void TerminalItem::recalcGrid() {
 	this->mCols = cols;
 	this->mRows = rows;
 	// Also tells the terminal a new cell size after a font change. The primary screen re-wraps long lines.
-	ghostty_terminal_resize(this->mTerm, static_cast<uint16_t>(cols), static_cast<uint16_t>(rows),
+	this->mWriter.resize(this->mTerm, static_cast<uint16_t>(cols), static_cast<uint16_t>(rows),
 	    static_cast<uint32_t>(pixels.width()), static_cast<uint32_t>(pixels.height()));
 	lock.unlock();
 	if (sizeChanged || pixelsChanged) this->resizePty();
@@ -1815,7 +1815,7 @@ void TerminalItem::beginFrame() {
 	}
 	// The pixels have to be copied before the terminal changes, and where they go is known after this.
 	ghostty_render_state_end_update(this->mRender);
-	this->mFrameImages.read(this->mRender, this->mTerm, this->mCellPixels);
+	this->mFrameImages.read(this->mRender, this->mTerm, this->mWriter, this->mCellPixels);
 }
 
 // Runs for every painted frame, so animations stand still while nobody sees them.

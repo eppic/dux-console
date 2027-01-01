@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <set>
 #include <tuple>
 
 namespace images {
@@ -98,13 +99,45 @@ Frame::~Frame() {
 	ghostty_render_state_image_iterator_free(this->mIterator);
 }
 
+namespace {
+
+template<typename T>
+T terminalValue(GhosttyTerminal terminal, GhosttyTerminalData data) {
+	T value {};
+	ghostty_terminal_get(terminal, data, &value);
+	return value;
+}
+
+bool onAlternateScreen(GhosttyTerminal terminal) {
+	return terminalValue<GhosttyTerminalScreen>(terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
+}
+
+// One line down, scrolling at the bottom, in the same column.
+void index(GhosttyTerminal terminal, int64_t lines) {
+	// An image has at most 10000 pixels per side, but a program can ask for any number of rows.
+	constexpr int64_t Most = 1000;
+	static constexpr char Index[] = "\x1b" "D";
+	for (int64_t i = std::min(lines, Most); i > 0; i--) ghostty_terminal_vt_write(terminal, reinterpret_cast<const uint8_t*>(Index), 2);
+}
+
+uint64_t imagesGeneration(GhosttyTerminal terminal) {
+	uint64_t generation = 0;
+	const auto graphics = terminalValue<GhosttyKittyGraphics>(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS);
+	if (graphics) ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &generation);
+	return generation;
+}
+
+} // namespace
+
 void Frame::clear() {
 	this->mPlacements.clear();
 	this->mImages.clear();
 }
 
-void Frame::read(GhosttyRenderState render, GhosttyTerminal terminal, QSize cell) {
+void Frame::read(GhosttyRenderState render, GhosttyTerminal terminal, const Writer& writer, QSize cell) {
 	this->mPlacements.clear();
+	const bool alternate = onAlternateScreen(terminal);
+	std::map<std::pair<uint32_t, uint32_t>, size_t> stuck; // how many of them were read
 	GhosttyKittyGraphics graphics = nullptr;
 	if (!this->mIterator) ghostty_render_state_image_iterator_new(nullptr, &this->mIterator);
 	if (ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) != GHOSTTY_SUCCESS
@@ -142,6 +175,14 @@ void Frame::read(GhosttyRenderState render, GhosttyTerminal terminal, QSize cell
 		get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_HEIGHT, &height);
 		if (placement.width == 0 || placement.height == 0 || width == 0 || height == 0) continue;
 		placement.source = QRectF(x, y, width, height);
+		if (alternate && placement.col == 0 && placement.row == 0) {
+			const auto starts = writer.stuckStarts(placement.id, placement.placementId);
+			if (const auto nth = stuck[{placement.id, placement.placementId}]++; nth < starts.size()) {
+				if (starts[nth].gone) continue;
+				placement.col = starts[nth].col;
+				placement.row = starts[nth].row;
+			}
+		}
 
 		this->mPlacements.push_back(placement);
 	}
@@ -207,24 +248,6 @@ void Frame::paint(QPainter* p, GhosttyImageLayer layer, const Geometry& geometry
 	p->restore();
 }
 
-namespace {
-
-template<typename T>
-T terminalValue(GhosttyTerminal terminal, GhosttyTerminalData data) {
-	T value {};
-	ghostty_terminal_get(terminal, data, &value);
-	return value;
-}
-
-uint64_t imagesGeneration(GhosttyTerminal terminal) {
-	uint64_t generation = 0;
-	const auto graphics = terminalValue<GhosttyKittyGraphics>(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS);
-	if (graphics) ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &generation);
-	return generation;
-}
-
-} // namespace
-
 void Writer::write(GhosttyTerminal terminal, const char* data, size_t len) {
 	constexpr char Esc = '\x1b';
 	const char* const end = data + len;
@@ -274,8 +297,7 @@ void Writer::write(GhosttyTerminal terminal, const char* data, size_t len) {
 // After a command: if it placed an image and the scrolling stopped early, scrolls on.
 void Writer::makeRoom(GhosttyTerminal terminal) {
 	if (imagesGeneration(terminal) == this->mGeneration) return;
-	// Full-screen programs have no history to scroll into and place images themselves.
-	if (terminalValue<GhosttyTerminalScreen>(terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) return;
+	if (onAlternateScreen(terminal)) return this->follow(terminal);
 	const int64_t rows = terminalValue<uint16_t>(terminal, GHOSTTY_TERMINAL_DATA_ROWS);
 	const int64_t cursor = terminalValue<uint16_t>(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y);
 	if (cursor != rows - 1) return;
@@ -311,11 +333,124 @@ void Writer::makeRoom(GhosttyTerminal terminal) {
 		}
 	}
 	ghostty_kitty_graphics_placement_iterator_free(it);
+	index(terminal, missing);
+}
 
-	// An image has at most 10000 pixels per side, but a program can ask for any number of rows.
-	constexpr int64_t MaxRows = 1000;
-	static constexpr char Index[] = "\x1b" "D"; // one line down, in the same column
-	for (int64_t i = std::min(missing, MaxRows); i > 0; i--) ghostty_terminal_vt_write(terminal, reinterpret_cast<const uint8_t*>(Index), 2);
+Writer::~Writer() {
+	for (const auto& [key, followed]: this->mFollowed) ghostty_tracked_grid_ref_free(followed.row);
+}
+
+std::vector<Writer::Start> Writer::stuckStarts(uint32_t image, uint32_t placement) const {
+	std::vector<Start> starts;
+	for (auto it = this->mFollowed.lower_bound({image, placement}); it != this->mFollowed.end() && it->first.first == image; ++it) {
+		if (placement != 0 && it->first.second != placement) break;
+		const auto start = it->second.start();
+		if (start.gone || start.row < 0 || (start.row == 0 && start.col == 0)) starts.push_back(start);
+	}
+	return starts;
+}
+
+Writer::Start Writer::Followed::start() const {
+	// The tracked cell is in the second column. When its row is dropped, it goes to the very first cell.
+	GhosttyPointCoordinate at {};
+	const bool known = this->row && ghostty_tracked_grid_ref_point(this->row, GHOSTTY_POINT_TAG_ACTIVE, &at) == GHOSTTY_SUCCESS;
+	if (!known || at.x == 0) return {0, 0, true};
+	return {this->col, static_cast<int>(at.y) - this->above, false};
+}
+
+void Writer::Followed::track(GhosttyTerminal terminal, int startRow) {
+	const int rows = terminalValue<uint16_t>(terminal, GHOSTTY_TERMINAL_DATA_ROWS);
+	const int last = std::clamp(startRow + this->height - 1, 0, rows - 1);
+	GhosttyPoint point {};
+	point.tag = GHOSTTY_POINT_TAG_ACTIVE;
+	point.value.coordinate = {1, static_cast<uint32_t>(last)};
+	this->above = last - startRow;
+	ghostty_tracked_grid_ref_free(this->row);
+	this->row = nullptr;
+	ghostty_terminal_grid_ref_track(terminal, point, &this->row);
+}
+
+void Writer::resize(GhosttyTerminal terminal, uint16_t cols, uint16_t rows, uint32_t cellWidth, uint32_t cellHeight) {
+	// A tracked row at the bottom is not cut off: the terminal would drop those at the top instead. So
+	// there is none meanwhile.
+	std::vector<std::pair<Followed*, int>> visible;
+	if (onAlternateScreen(terminal)) {
+		for (auto& [key, followed]: this->mFollowed) {
+			const auto start = followed.start();
+			ghostty_tracked_grid_ref_free(std::exchange(followed.row, nullptr));
+			if (!start.gone) visible.emplace_back(&followed, start.row);
+		}
+	}
+	ghostty_terminal_resize(terminal, cols, rows, cellWidth, cellHeight);
+	for (const auto& [followed, row]: visible) followed->track(terminal, row);
+}
+
+// After a command on the alternate screen: remembers where new images are.
+void Writer::follow(GhosttyTerminal terminal) {
+	const int rows = terminalValue<uint16_t>(terminal, GHOSTTY_TERMINAL_DATA_ROWS);
+	const auto graphics = terminalValue<GhosttyKittyGraphics>(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS);
+	GhosttyKittyGraphicsPlacementIterator it = nullptr;
+	if (ghostty_kitty_graphics_placement_iterator_new(nullptr, &it) != GHOSTTY_SUCCESS) return;
+
+	struct New {
+		std::pair<uint32_t, uint32_t> key;
+		Start start;
+		int height = 0;
+		uint64_t generation = 0;
+	};
+	std::vector<New> added;
+	std::set<std::pair<uint32_t, uint32_t>> present;
+	int64_t missing = 0;
+	if (ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR, &it) == GHOSTTY_SUCCESS) {
+		while (ghostty_kitty_graphics_placement_next(it)) {
+			New entry;
+			ghostty_kitty_graphics_placement_get(it, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, &entry.key.first);
+			ghostty_kitty_graphics_placement_get(it, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_PLACEMENT_ID, &entry.key.second);
+			const auto image = ghostty_kitty_graphics_image(graphics, entry.key.first);
+			if (!image) continue;
+			ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_GENERATION, &entry.generation);
+			GhosttySelection area {};
+			GhosttyPointCoordinate at {};
+			uint32_t width = 0;
+			uint32_t height = 0;
+			if (ghostty_kitty_graphics_placement_rect(it, image, terminal, &area) != GHOSTTY_SUCCESS
+			    || ghostty_terminal_point_from_grid_ref(terminal, &area.start, GHOSTTY_POINT_TAG_ACTIVE, &at) != GHOSTTY_SUCCESS
+			    || ghostty_kitty_graphics_placement_grid_size(it, image, terminal, &width, &height) != GHOSTTY_SUCCESS) continue;
+			present.insert(entry.key);
+			entry.height = static_cast<int>(std::clamp<uint32_t>(height, 1, 100000));
+			entry.start = {at.x, static_cast<int>(at.y)};
+
+			const auto known = this->mFollowed.find(entry.key);
+			const bool first = entry.start == Start {}; // in the first cell: really, or stuck there
+			if (known != this->mFollowed.end()) {
+				if (known->second.start() == entry.start) continue;
+				const bool again = this->mCursor.x == 0 && this->mCursor.y == 0 && known->second.generation != entry.generation;
+				if (first && !again) continue;
+			} else if (first) {
+				// Maybe stuck already, as the terminal scrolled to make room for it.
+				if (const int needed = this->mCursor.y + entry.height - rows; needed > 0 && (this->mCursor.x != 0 || this->mCursor.y != 0)) {
+					entry.start = {this->mCursor.x, this->mCursor.y - needed};
+					missing = needed - rows;
+				}
+			}
+			added.push_back(entry);
+		}
+	}
+	ghostty_kitty_graphics_placement_iterator_free(it);
+
+	index(terminal, missing);
+	for (const auto& entry: added) {
+		auto& followed = this->mFollowed[entry.key];
+		followed.height = entry.height;
+		followed.col = entry.start.col;
+		followed.generation = entry.generation;
+		followed.track(terminal, entry.start.row);
+	}
+	std::erase_if(this->mFollowed, [&](const auto& entry) {
+		if (present.contains(entry.first)) return false;
+		ghostty_tracked_grid_ref_free(entry.second.row);
+		return true;
+	});
 }
 
 } // namespace images
