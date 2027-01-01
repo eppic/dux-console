@@ -25,6 +25,7 @@ TerminalView {
     passwordLock: AppSettings.passwordLock
     scrollbackLines: AppSettings.scrollbackLines
     scrollbackMemory: AppSettings.scrollbackMemory
+    imageMemory: AppSettings.imageMemory
     paddingX: AppSettings.paddingX
     paddingY: AppSettings.paddingY
     shellIntegration: AppSettings.shellIntegration

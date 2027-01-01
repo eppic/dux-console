@@ -1,5 +1,8 @@
+#include <QBuffer>
 #include <QClipboard>
 #include <QDesktopServices>
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QImage>
 #include <QKeyEvent>
@@ -41,6 +44,9 @@ private:
 
 // Lets the test drive the QML construction steps by hand.
 struct TestItem: TerminalItem {
+	using TerminalItem::imagesPainted;
+	using TerminalItem::writeToTerminal;
+
 	void complete() {
 		this->classBegin();
 		this->componentComplete();
@@ -1317,6 +1323,225 @@ private slots:
 
 	// ---- synchronized output ----
 
+private:
+	// ---- images (Kitty graphics) ----
+
+	static QImage painted(TestItem* t) {
+		QImage img(t->size().toSize(), QImage::Format_ARGB32);
+		QPainter painter(&img);
+		t->paint(&painter);
+		painter.end();
+		return img;
+	}
+
+	static QByteArray image(const QByteArray& control, const QByteArray& data) {
+		return "\x1b_G" + control + ";" + data.toBase64() + "\x1b\\";
+	}
+
+	// An RGB image in one color.
+	static QByteArray solid(int w, int h, const QColor& color) {
+		QByteArray out;
+		for (int i = 0; i < w * h; i++) {
+			out += static_cast<char>(color.red());
+			out += static_cast<char>(color.green());
+			out += static_cast<char>(color.blue());
+		}
+		return out;
+	}
+
+private slots:
+	void paintsImagesWhereTheyAre() {
+		const auto t = make("sleep 30");
+		// 4 by 2 cells from the third column of the second row on, scaled up from 2x2 pixels
+		t->writeToTerminal("\x1b[2;3H" + image("a=T,f=24,s=2,v=2,c=4,r=2,q=2", solid(2, 2, {200, 0, 0})));
+		const auto red = QColor(200, 0, 0);
+		QCOMPARE(paintedAt(t.get(), 2, 1), red);
+		QCOMPARE(paintedAt(t.get(), 5, 2), red);
+		QVERIFY(paintedAt(t.get(), 1, 1) != red);
+		QVERIFY(paintedAt(t.get(), 6, 1) != red);
+		QVERIFY(paintedAt(t.get(), 2, 0) != red);
+		QVERIFY(paintedAt(t.get(), 2, 3) != red);
+
+		// It moves with the text, also partly out of the view.
+		t->writeToTerminal("\x1b[" + QByteArray::number(t->screenText().count('\n') + 1) + ";1H\n\n");
+		QCOMPARE(paintedAt(t.get(), 2, 0), red);
+		QVERIFY(paintedAt(t.get(), 2, 1) != red);
+	}
+
+	void imageLayers() {
+		const auto t = make("sleep 30");
+		const auto img = solid(1, 1, {0, 200, 0});
+		const auto place = [&](const QByteArray& z) {
+			t->writeToTerminal("\x1b_Ga=d,d=A,q=2\x1b\\\x1b[H\x1b[48;2;0;0;200m \x1b[38;2;250;0;0m\u2588\x1b[0m \x1b[H"
+			                   + image("a=T,C=1,f=24,s=1,v=1,c=3,r=1,q=2,z=" + z, img));
+		};
+		const QColor green(0, 200, 0), blue(0, 0, 200);
+		const auto isText = [&] { return paintedAt(t.get(), 1, 0).red() > 200; };
+		place("1"); // above the text
+		QCOMPARE(paintedAt(t.get(), 0, 0), green);
+		QVERIFY(!isText());
+		place("-1"); // below the text
+		QCOMPARE(paintedAt(t.get(), 0, 0), green);
+		QVERIFY(isText());
+		place("-1073741825"); // below cell backgrounds
+		QCOMPARE(paintedAt(t.get(), 0, 0), blue);
+		QCOMPARE(paintedAt(t.get(), 2, 0), green);
+		QVERIFY(isText());
+	}
+
+	void laterImagesAreOnTop() {
+		const auto t = make("sleep 30");
+		// Without IDs, as mpv sends the frames of a video.
+		for (int i = 1; i <= 40; i++) {
+			t->writeToTerminal("\x1b[H" + image("a=T,C=1,f=24,s=1,v=1,c=3,r=2,q=2", solid(1, 1, {i, 0, 0})));
+			QCOMPARE(paintedAt(t.get(), 0, 0), QColor(i, 0, 0));
+			QCOMPARE(t->imagesPainted(), size_t(1)); // those below are hidden
+		}
+		// A smaller or see-through one hides nothing.
+		t->writeToTerminal("\x1b[H" + image("a=T,C=1,f=24,s=1,v=1,c=1,r=1,q=2", solid(1, 1, {0, 99, 0})));
+		QCOMPARE(paintedAt(t.get(), 0, 0), QColor(0, 99, 0));
+		QCOMPARE(paintedAt(t.get(), 1, 0), QColor(40, 0, 0));
+		t->writeToTerminal("\x1b[H" + image("a=T,C=1,f=32,s=1,v=1,c=3,r=2,q=2", QByteArray("\0\0\0\0", 4)));
+		QCOMPARE(paintedAt(t.get(), 1, 0), QColor(40, 0, 0));
+		// The ID counts, not the order.
+		t->writeToTerminal("\x1b_Ga=d,d=A,q=2\x1b\\\x1b[H" + image("a=T,C=1,i=9,f=24,s=1,v=1,c=3,r=2,q=2", solid(1, 1, {0, 0, 9})));
+		t->writeToTerminal("\x1b[H" + image("a=T,C=1,i=3,f=24,s=1,v=1,c=3,r=2,q=2", solid(1, 1, {0, 0, 3})));
+		QCOMPARE(paintedAt(t.get(), 0, 0), QColor(0, 0, 9));
+	}
+
+	void imageFormats() {
+		const auto t = make("sleep 30");
+		QImage source(8, 8, QImage::Format_ARGB32);
+		source.fill(QColor(10, 20, 230));
+		QByteArray png;
+		QBuffer buffer(&png);
+		buffer.open(QIODevice::WriteOnly);
+		QVERIFY(source.save(&buffer, "PNG"));
+		const auto at = [&](const QByteArray& seq) {
+			t->writeToTerminal("\x1b_Ga=d,d=A,q=2\x1b\\\x1b[H" + seq);
+			return paintedAt(t.get(), 0, 0);
+		};
+		QCOMPARE(at(image("a=T,f=100,c=2,r=1,q=2", png)), QColor(10, 20, 230));
+		const auto before = at({});
+		QCOMPARE(at(image("a=T,f=32,s=1,v=1,c=2,r=1,q=2", QByteArray("\x01\x02\x03\x00", 4))), before); // see-through
+		QCOMPARE(at(image("a=T,f=100,c=2,r=1,q=2", "not a png")), before);
+
+		// As a file, and as a temporary one, which the terminal deletes.
+		QTemporaryDir dir;
+		QFile file(dir.filePath("image.png"));
+		QVERIFY(file.open(QIODevice::WriteOnly));
+		file.write(png);
+		file.close();
+		QCOMPARE(at(image("a=T,f=100,t=f,c=2,r=1,q=2", file.fileName().toUtf8())), QColor(10, 20, 230));
+		const auto temp = dir.filePath("tty-graphics-protocol.png");
+		QVERIFY(file.copy(temp));
+		QCOMPARE(at(image("a=T,f=100,t=t,c=2,r=1,q=2", temp.toUtf8())), QColor(10, 20, 230));
+		QVERIFY(!QFile::exists(temp));
+		QVERIFY(file.exists());
+	}
+
+	void largeImagesShrinkSmoothly() {
+		const auto t = make("sleep 30");
+		// Columns in black and white, one pixel wide: gray from afar.
+		QByteArray data;
+		for (int i = 0; i < 512 * 512; i++) data += i % 2 ? QByteArray(3, '\xff') : QByteArray(3, '\0');
+		t->writeToTerminal(image("a=T,f=24,s=512,v=512,c=4,r=2,q=2", data));
+		const auto color = paintedAt(t.get(), 1, 0);
+		QVERIFY2(color.red() > 110 && color.red() < 145, qPrintable(color.name()));
+	}
+
+	void imagePlaceholdersAreNotText() {
+		const auto t = make("sleep 30");
+		const auto cell = QString::fromUcs4(U"\U0010EEEE");
+		const auto row = [&](char32_t mark) { return (cell + QString::fromUcs4(&mark, 1)).toUtf8() + (cell + cell).toUtf8(); };
+		const int w = static_cast<int>(3 * t->cellWidth());
+		const int h = static_cast<int>(2 * t->cellHeight()); // keeps its shape, so this fills the cells
+		t->writeToTerminal(image(QString("a=T,U=1,i=42,f=24,s=%1,v=%2,c=3,r=2,q=2").arg(w).arg(h).toUtf8(), solid(w, h, {200, 100, 0})));
+		t->writeToTerminal("\x1b[Habc\r\n\x1b[38;5;42m" + row(0x0305) + "\x1b[39mx\r\n\x1b[38;5;42m" + row(0x030D) + "\x1b[39m\r\nend");
+		for (int y = 1; y <= 2; y++) {
+			for (int x = 0; x < 3; x++) QCOMPARE(paintedAt(t.get(), x, y), QColor(200, 100, 0));
+		}
+		QCOMPARE(t->screenText().trimmed(), QString("abc\n   x\n\nend"));
+		t->selectAll();
+		QCOMPARE(t->selectedText().trimmed(), QString("abc\nx\n\nend"));
+	}
+
+	void imagesCanBeOff() {
+		const auto t = make("sleep 30");
+		const auto red = QColor(200, 0, 0);
+		const auto show = image("a=T,C=1,f=24,s=1,v=1,c=2,r=1,q=2", solid(1, 1, red));
+		t->writeToTerminal(show);
+		QCOMPARE(paintedAt(t.get(), 0, 0), red);
+		t->setImageMemory(0);
+		QVERIFY(paintedAt(t.get(), 0, 0) != red); // those there are go too
+		t->writeToTerminal(show);
+		QVERIFY(paintedAt(t.get(), 0, 0) != red);
+		t->writeToTerminal("\x1b[?1049h\x1b[H" + show); // the full-screen view as well
+		QVERIFY(paintedAt(t.get(), 0, 0) != red);
+		t->setImageMemory(320);
+		t->writeToTerminal(show);
+		QCOMPARE(paintedAt(t.get(), 0, 0), red);
+	}
+
+	// More than the 10 MB the library allows by itself, in the full-screen view too.
+	void imageMemoryAppliesToBothScreens() {
+		const auto t = make("sleep 30");
+		const auto big = solid(2400, 2000, {0, 200, 0}); // 14 MB
+		for (const auto* screen: {"", "\x1b[?1049h"}) {
+			t->writeToTerminal(QByteArray(screen) + "\x1b[H");
+			for (qsizetype at = 0; at < big.size(); at += 3000000) {
+				const auto more = QByteArray(at + 3000000 < big.size() ? "m=1" : "m=0");
+				t->writeToTerminal(image((at == 0 ? "a=T,f=24,s=2400,v=2000,c=2,r=1,q=2," : "q=2,") + more, big.mid(at, 3000000)));
+			}
+			QCOMPARE(paintedAt(t.get(), 0, 0), QColor(0, 200, 0));
+		}
+	}
+
+	void answersWhetherItShowsImages() {
+		QTemporaryDir dir;
+		const auto out = dir.filePath("out");
+		const auto t = make(QString("stty raw -echo; printf '\\033_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\\033\\\\\\033[16t\\033[14t'; sleep 1; "
+		                            "dd bs=200 count=1 2>/dev/null > %1; stty size > /dev/null; sleep 30").arg(out));
+		const auto answer = [&] {
+			QFile f(out);
+			return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+		};
+		QTRY_VERIFY_WITH_TIMEOUT(answer().contains("t"), 5000);
+		QVERIFY(answer().contains("\x1b_Gi=31;OK\x1b\\"));
+		const auto cell = QString("\x1b[6;%1;%2t").arg(t->cellHeight()).arg(t->cellWidth()).toUtf8();
+		QVERIFY2(answer().contains(cell), answer().toPercentEncoding());
+	}
+
+	void animatesImages() {
+		const auto t = make("sleep 30");
+		const QColor red(200, 0, 0), green(0, 200, 0);
+		t->writeToTerminal(image("a=T,i=5,f=24,s=1,v=1,c=2,r=1,q=2", solid(1, 1, red)));
+		t->writeToTerminal(image("a=f,i=5,f=24,s=1,v=1,z=60,q=2", solid(1, 1, green)));
+		t->writeToTerminal("\x1b_Ga=a,i=5,r=1,z=60,q=2\x1b\\\x1b_Ga=a,i=5,s=3,v=1,q=2\x1b\\");
+		QTRY_COMPARE_WITH_TIMEOUT(paintedAt(t.get(), 0, 0), green, 2000);
+		QTRY_COMPARE_WITH_TIMEOUT(paintedAt(t.get(), 0, 0), red, 2000);
+		QTRY_COMPARE_WITH_TIMEOUT(paintedAt(t.get(), 0, 0), green, 2000);
+	}
+
+	void clearingRemovesImages() {
+		const auto t = make("printf 'text'; sleep 30");
+		QTRY_VERIFY(t->screenText().contains("text"));
+		t->writeToTerminal("\r\n" + image("a=T,f=24,s=1,v=1,c=2,r=2,q=2", solid(1, 1, {200, 0, 0})));
+		QCOMPARE(paintedAt(t.get(), 0, 1), QColor(200, 0, 0));
+		t->clearScreen();
+		const auto img = painted(t.get());
+		for (int y = 0; y < img.height(); y += 4) QVERIFY(img.pixelColor(3, y) != QColor(200, 0, 0));
+	}
+
+	void restartEndsAHalfSentImage() {
+		const auto t = make("printf '\\033_Ga=T,f=24,s=1,v=2,c=2,r=1,m=1;AAAA\\033\\\\'; exit 3");
+		QTRY_VERIFY(t->property("ended").toBool());
+		t->restart();
+		t->writeToTerminal("\x1b[H" + image("a=T,f=24,s=1,v=1,c=2,r=1,q=2", solid(1, 1, {0, 200, 0})));
+		QCOMPARE(paintedAt(t.get(), 0, 0), QColor(0, 200, 0));
+	}
+
+private:
 	// The background painted in the middle of a cell.
 	static QColor paintedAt(TestItem* t, int col, int row) {
 		QImage img(t->size().toSize(), QImage::Format_ARGB32);
@@ -1325,6 +1550,8 @@ private slots:
 		painter.end();
 		return img.pixelColor(cellCenter(t, col, row).toPoint());
 	}
+private slots:
+
 
 	// Steps through a program that waits for Enter between its writes ("ready" shows first).
 	static std::unique_ptr<TestItem> stepper(const QString& script) {

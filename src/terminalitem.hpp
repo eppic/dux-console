@@ -16,6 +16,7 @@
 #include <vector>
 #include <ghostty/vt.h>
 
+#include "images.hpp"
 #include "programstatus.hpp"
 #include "pty.hpp"
 
@@ -48,6 +49,8 @@ class TerminalItem: public QQuickPaintedItem {
 	// Megabytes of history kept at most, counted uncompressed; 0 means no limit. Works next to
 	// scrollbackLines: whichever is reached first drops the oldest lines.
 	Q_PROPERTY(int scrollbackMemory READ scrollbackMemory WRITE setScrollbackMemory NOTIFY scrollbackMemoryChanged)
+	// Megabytes of images programs can show, for the normal and the full-screen view each; 0 means none.
+	Q_PROPERTY(int imageMemory READ imageMemory WRITE setImageMemory NOTIFY imageMemoryChanged)
 	Q_PROPERTY(int paddingX READ paddingX WRITE setPaddingX NOTIFY paddingChanged)
 	Q_PROPERTY(int paddingY READ paddingY WRITE setPaddingY NOTIFY paddingChanged)
 	Q_PROPERTY(QColor foreground READ foreground WRITE setForeground NOTIFY colorsChanged)
@@ -174,6 +177,8 @@ public:
 	void setScrollbackLines(int v);
 	[[nodiscard]] int scrollbackMemory() const { return this->mScrollbackMemory; }
 	void setScrollbackMemory(int v);
+	[[nodiscard]] int imageMemory() const { return this->mImageMemory; }
+	void setImageMemory(int v);
 	// Bytes of memory the screen and its history take right now. For tests and tooling.
 	[[nodiscard]] uint64_t memoryUsage() const;
 	[[nodiscard]] int paddingX() const { return this->mPaddingX; }
@@ -306,6 +311,7 @@ signals:
 	void attentionRequested(const QString& state, const QString& kind, const QString& text);
 	void scrollbackLinesChanged();
 	void scrollbackMemoryChanged();
+	void imageMemoryChanged();
 	void paddingChanged();
 	void colorsChanged();
 	void commandChanged();
@@ -373,6 +379,8 @@ protected:
 	void dragEnterEvent(QDragEnterEvent* event) override;
 	void dragMoveEvent(QDragMoveEvent* event) override;
 	void dropEvent(QDropEvent* event) override;
+	void writeToTerminal(const QByteArray& bytes);
+	[[nodiscard]] size_t imagesPainted() const { return this->mFrameImages.count(); }
 
 private:
 	[[nodiscard]] bool runsShell() const;
@@ -403,9 +411,23 @@ private:
 	[[nodiscard]] std::unique_lock<std::recursive_mutex> lockTerminal() const {
 		return std::unique_lock(this->mTermLock);
 	}
+	// A cell as it is painted.
+	struct FrameCell {
+		QString text;
+		QColor fg;
+		QColor bg;
+		GhosttyStyle style {};
+		int width = 1;
+		bool selected = false;
+		bool link = false; // underlined as the link under the pointer
+	};
+	void resizePty();
 	// Copies the terminal's screen for painting; needs mTermLock and mFrameLock, and
 	// ghostty_render_state_end_update before the copy is read.
 	void beginFrame();
+	// Moves animated images on and asks for the next frame in time; needs mTermLock.
+	void tickAnimations();
+	void applyImageOptions();
 	void onHoldTimeout();
 	void updateFont();
 	void applyColors();
@@ -430,7 +452,6 @@ private:
 	void scheduleScrollChanged();
 	void clearSelection();
 	void setSelection(const GhosttySelection& selection);
-	void writeToTerminal(const QByteArray& bytes);
 
 	// Lines of history the terminal holds, including lines past scrollbackLines that it has not
 	// dropped yet (it drops whole pages); the view never shows those.
@@ -562,6 +583,9 @@ private:
 	std::mutex mFrameLock;
 	GhosttyRenderState mRender = nullptr;
 	int mFrameTop = 0; // the screen row at the top of the frame
+	images::Frame mFrameImages;
+	std::vector<FrameCell> mFrameCells; // row by row, kept to save allocations
+	QTimer mAnimation; // the next frame of an animated image is due
 	GhosttyRenderStateRowIterator mRowIter = nullptr;
 	GhosttyRenderStateRowCells mRowCells = nullptr;
 	GhosttyKeyEncoder mKeyEncoder = nullptr;
@@ -578,6 +602,9 @@ private:
 	qreal mCellW = 8;
 	qreal mCellH = 16;
 	qreal mAscent = 12;
+	// A cell in device pixels, as programs are told; guarded by mTermLock like the two above.
+	QSize mCellPixels {8, 16};
+	qreal mScale = 1;
 
 	QString mCursorStyle = QStringLiteral("block");
 	bool mCursorBlink = true;
@@ -660,6 +687,7 @@ private:
 	mutable QTimer mCompress;
 	int mScrollbackMax = 10000;
 	int mScrollbackMemory = 200;
+	int mImageMemory = 320;
 	int mCachedScrollback = 0;
 	int mCachedOffset = 0;
 	bool mCachedAlt = false;

@@ -38,6 +38,8 @@ add_library(dux-console-core STATIC
     src/consolesettings.hpp
     src/contrast.cpp
     src/contrast.hpp
+    src/images.cpp
+    src/images.hpp
     src/jsonedit.cpp
     src/jsonedit.hpp
     src/launchoptions.cpp

@@ -115,6 +115,16 @@ SettingsPage {
             keywords: I18n.tr("clipboard insert protection warning confirm multiline", "settings search keywords, space separated, add synonyms in your language")
         }
 
+        InputRow {
+            title: I18n.tr("Image Memory", "setting name")
+            settingKey: "imageMemory"
+            subtitle: I18n.tr("For images that programs show, per tab. 0 for no images", "setting description")
+            keywords: I18n.tr("picture photo graphics kitty preview ram", "settings search keywords, space separated, add synonyms in your language")
+            numeric: true
+            maximum: 4000
+            unit: "MB"
+        }
+
         ChoiceRow {
             text: I18n.tr("Keep Tab Open", "setting name")
             settingKey: "keepTabOpen"

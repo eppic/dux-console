@@ -5,6 +5,7 @@
 #include <climits>
 #include <csignal>
 #include <cstring>
+#include <span>
 #include <utility>
 
 #include <QCursor>
@@ -28,6 +29,7 @@
 
 #include "clipboardcache.hpp"
 #include "contrast.hpp"
+#include "images.hpp"
 #include "places.hpp"
 #include "programs.hpp"
 #include "commandline.hpp"
@@ -57,6 +59,7 @@ constexpr int DirectoryCheckMs = 300; // after output, before the working direct
 constexpr const char* WindowShownProperty = "duxConsoleShown";
 constexpr const char* TermName = "xterm-256color"; // $TERM, and the answer to XTGETTCAP "TN"
 constexpr int MiddleScrollMs = 16;
+constexpr int AnimationMinMs = 10; // between two frames of an animated image
 constexpr qreal MiddleScrollStill = 15; // px around the start where the view stands still
 constexpr int AutoscrollMs = 50;      // one row per tick near the edge, faster further out
 
@@ -309,6 +312,7 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->setCursor(QCursor(this->mPointerShape));
 	QObject::connect(this, &TerminalItem::linkUnderlineAllChanged, this, &TerminalItem::updateHoveredLink);
 
+	images::installPngDecoder();
 	ghostty_terminal_new(nullptr, &this->mTerm, static_cast<uint16_t>(this->mCols), static_cast<uint16_t>(this->mRows));
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_USERDATA, this);
 	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_WRITE_PTY, callback(&TerminalItem::cbWritePty));
@@ -382,7 +386,12 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 	this->mMiddleScroll.setTimerType(Qt::PreciseTimer);
 	QObject::connect(&this->mMiddleScroll, &QTimer::timeout, this, &TerminalItem::middleScrollTick);
 
+	this->mAnimation.setSingleShot(true);
+	this->mAnimation.setTimerType(Qt::PreciseTimer);
+	QObject::connect(&this->mAnimation, &QTimer::timeout, this, [this] { this->update(); });
+
 	this->applyScrollbackLimit();
+	this->applyImageOptions();
 	this->applyProgramClipboard();
 	this->applyColors();
 	this->applyCursorDefaults();
@@ -481,6 +490,29 @@ void TerminalItem::setScrollbackMemory(int v) {
 	this->setScrollOffset(this->scrollOffset());
 	this->refreshScrollState();
 	emit this->scrollbackMemoryChanged();
+}
+
+void TerminalItem::setImageMemory(int v) {
+	v = std::max(0, v);
+	if (v == this->mImageMemory) return;
+	this->mImageMemory = v;
+	this->applyImageOptions();
+	this->update();
+	emit this->imageMemoryChanged();
+}
+
+// Programs may also hand over images as a file or shared memory, which is much faster than through
+// the terminal (as Ghostty). Temporary files are deleted after reading, so only in the one folder.
+void TerminalItem::applyImageOptions() {
+	const auto lock = this->lockTerminal();
+	const uint64_t bytes = static_cast<uint64_t>(this->mImageMemory) * 1000 * 1000;
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &bytes);
+	const bool on = true;
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, &on);
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, &on);
+	const auto folder = QFile::encodeName(QDir::tempPath());
+	const auto path = toGhostty(folder);
+	ghostty_terminal_set(this->mTerm, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, &path);
 }
 
 uint64_t TerminalItem::memoryUsage() const {
@@ -759,17 +791,22 @@ void TerminalItem::recalcGrid() {
 	const int cols = std::clamp(static_cast<int>((this->width() - 2.0 * this->mPaddingX) / this->mCellW), 2, 0xffff);
 	const int rows = std::clamp(static_cast<int>((this->height() - 2.0 * this->mPaddingY) / this->mCellH), 1, 0xffff);
 	const bool sizeChanged = cols != this->mCols || rows != this->mRows;
+	const qreal scale = this->window() ? this->window()->effectiveDevicePixelRatio() : 1;
+	const QSize pixels(std::max(1, qRound(this->mCellW * scale)), std::max(1, qRound(this->mCellH * scale)));
+	const bool pixelsChanged = pixels != this->mCellPixels;
 
 	auto lock = this->lockTerminal();
+	this->mCellPixels = pixels;
+	this->mScale = scale;
 	this->mCols = cols;
 	this->mRows = rows;
 	// Also tells the terminal a new cell size after a font change. The primary screen re-wraps long lines.
 	ghostty_terminal_resize(this->mTerm, static_cast<uint16_t>(cols), static_cast<uint16_t>(rows),
-	    static_cast<uint32_t>(this->mCellW), static_cast<uint32_t>(this->mCellH));
+	    static_cast<uint32_t>(pixels.width()), static_cast<uint32_t>(pixels.height()));
 	lock.unlock();
+	if (sizeChanged || pixelsChanged) this->resizePty();
 	if (!sizeChanged) return;
 
-	this->mPty.resize(cols, rows, static_cast<int>(this->width()), static_cast<int>(this->height()));
 	this->setScrollOffset(this->scrollOffset());
 	this->refreshScrollState();
 	// Long lines were wrapped anew: the matches are found again right away.
@@ -778,6 +815,12 @@ void TerminalItem::recalcGrid() {
 	if (this->mPointerInside) this->updateHoveredLink();
 	emit this->gridChanged();
 	this->update();
+}
+
+void TerminalItem::resizePty() {
+	// The cells only, without the padding: programs divide this by columns and rows.
+	this->mPty.resize(this->mCols, this->mRows, std::min(0xffff, this->mCols * this->mCellPixels.width()),
+	    std::min(0xffff, this->mRows * this->mCellPixels.height()));
 }
 
 void TerminalItem::start() {
@@ -791,10 +834,12 @@ bool TerminalItem::windowShown() const {
 
 void TerminalItem::itemChange(ItemChange change, const ItemChangeData& value) {
 	QQuickPaintedItem::itemChange(change, value);
+	if (change == ItemDevicePixelRatioHasChanged) this->recalcGrid(); // on another monitor, say
 	if (change != ItemSceneChange) return;
 	if (this->mWatchedWindow) this->mWatchedWindow->removeEventFilter(this);
 	this->mWatchedWindow = value.window;
 	if (this->mWatchedWindow) this->mWatchedWindow->installEventFilter(this);
+	if (this->mWatchedWindow) this->recalcGrid();
 	this->ensureStarted();
 }
 
@@ -863,7 +908,7 @@ void TerminalItem::ensureStarted(bool force) {
 	this->addShellIntegration(program, args, env);
 	this->mRuntime.start();
 	if (this->mPty.start(program, args, cwd, env, this->mCols, this->mRows)) {
-		this->mPty.resize(this->mCols, this->mRows, static_cast<int>(this->width()), static_cast<int>(this->height()));
+		this->resizePty();
 		this->mProgramDelay.start(); // a program started right away may print nothing for long
 		emit this->runningChanged();
 	}
@@ -1002,7 +1047,8 @@ void TerminalItem::restart() {
 	if (!this->mEnded) return;
 	// The program had no chance to clean up if it crashed: end what it was in the middle of, leave
 	// its full screen and turn off what it switched on. The history stays.
-	QByteArray reset = "\x18";
+	QByteArray reset = "\x18"
+	                   "\x1b_Ga=d,d=i,i=4294967295,q=2\x1b\\"; // no such image, but it ends one that is half sent
 	if (this->altScreen()) reset += "\x1b[?1049l";
 	reset += "\x1b" "7\x1b[r\x1b" "8"                                // scroll region (that moves the cursor)
 	         "\x1b[0m\x1b(B\x0f\x1b[4l\x1b[?7h\x1b[?25h\x1b[0 q"    // style, charset, insert, wrap, cursor
@@ -1066,8 +1112,8 @@ bool TerminalItem::cbSize(GhosttyTerminal /*terminal*/, void* user, GhosttySizeR
 	const auto* self = static_cast<TerminalItem*>(user);
 	out->rows = static_cast<uint16_t>(self->mRows);
 	out->columns = static_cast<uint16_t>(self->mCols);
-	out->cell_width = static_cast<uint32_t>(self->mCellW);
-	out->cell_height = static_cast<uint32_t>(self->mCellH);
+	out->cell_width = static_cast<uint32_t>(self->mCellPixels.width());
+	out->cell_height = static_cast<uint32_t>(self->mCellPixels.height());
 	return true;
 }
 
@@ -1399,7 +1445,7 @@ QString TerminalItem::rowText(GhosttyPointTag tag, uint32_t y) const {
 
 		uint32_t codepoints[16];
 		size_t count = 0;
-		if (ghostty_grid_ref_graphemes(&ref, codepoints, 16, &count) == GHOSTTY_SUCCESS && count > 0) {
+		if (ghostty_grid_ref_graphemes(&ref, codepoints, 16, &count) == GHOSTTY_SUCCESS && count > 0 && codepoints[0] != images::Placeholder) {
 			out += QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(count));
 		} else {
 			out += QLatin1Char(' ');
@@ -1428,7 +1474,7 @@ QString TerminalItem::formatSelection(const GhosttySelection& selection) const {
 		ghostty_free(nullptr, buf, len);
 	}
 	ghostty_formatter_set(this->mFormatter, GHOSTTY_FORMATTER_OPT_SELECTION, nullptr);
-	return text;
+	return images::withoutPlaceholders(text);
 }
 
 QString TerminalItem::currentDirectory() const {
@@ -1657,6 +1703,7 @@ void TerminalItem::clearScreen() {
 		seq += "\x1b[1;" + QByteArray::number(col + 1) + "H";
 	}
 	seq += "\x1b[3J"; // the history
+	seq += "\x1b_Ga=d,d=A,q=2\x1b\\"; // images on the screen
 	this->writeToTerminal(seq);
 	this->refreshScrollState();
 	this->update();
@@ -1744,6 +1791,35 @@ void TerminalItem::dropEvent(QDropEvent* event) {
 void TerminalItem::beginFrame() {
 	ghostty_render_state_begin_update(this->mRender, this->mTerm);
 	this->mFrameTop = static_cast<int>(this->scrollbar().offset);
+
+	GhosttyKittyGraphics graphics = nullptr;
+	uint64_t generation = 0;
+	if (ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) == GHOSTTY_SUCCESS) {
+		ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_GENERATION, &generation);
+	}
+	if (generation == 0) { // no image so far
+		this->mFrameImages.clear();
+		return;
+	}
+	// The pixels have to be copied before the terminal changes, and where they go is known after this.
+	ghostty_render_state_end_update(this->mRender);
+	this->mFrameImages.read(this->mRender, this->mTerm, this->mCellPixels);
+}
+
+// Runs for every painted frame, so animations stand still while nobody sees them.
+void TerminalItem::tickAnimations() {
+	GhosttyKittyGraphics graphics = nullptr;
+	if (ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) != GHOSTTY_SUCCESS) return;
+	static const auto clock = [] {
+		QElapsedTimer t;
+		t.start();
+		return t;
+	}();
+	const auto now = static_cast<uint64_t>(clock.elapsed());
+	uint64_t next = 0;
+	if (ghostty_kitty_graphics_animation_tick(graphics, now, &next) != GHOSTTY_SUCCESS) return;
+	const int wait = static_cast<int>(std::clamp<uint64_t>(next > now ? next - now : 0, AnimationMinMs, 60000));
+	QMetaObject::invokeMethod(this, [this, wait] { this->mAnimation.start(wait); }, Qt::QueuedConnection);
 }
 
 // Without a graphics card (in a virtual machine, say) Mesa emulates OpenGL. Painting through that
@@ -1762,6 +1838,7 @@ void TerminalItem::paint(QPainter* p) {
 		frame.lock();
 		// While the program is in the middle of a frame, the last complete one is painted again.
 		if (!this->mHeld) {
+			this->tickAnimations();
 			this->beginFrame();
 			this->mFrameLinks.clear();
 			if (allLinks) this->mFrameLinks = this->visibleLinks(); // underlined
@@ -1797,22 +1874,22 @@ void TerminalItem::paint(QPainter* p) {
 	auto cursor = GHOSTTY_INIT_SIZED(GhosttyRenderStateCursor);
 	ghostty_render_state_get(this->mRender, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
 
-	struct Cell {
-		QString text;
-		QColor fg;
-		QColor bg;
-		GhosttyStyle style {};
-		int width = 1;
-		bool selected = false;
-		bool link = false; // underlined as the link under the pointer
-	};
-	std::vector<Cell> row(static_cast<size_t>(this->mCols));
-	Cell cursorCell;
+	const images::Geometry imageGeometry {
+	    QRectF(this->mPaddingX, this->mPaddingY, this->mCols * this->mCellW, this->mRows * this->mCellH),
+	    QSizeF(this->mCellW, this->mCellH), this->mCellPixels, this->mScale};
+	this->mFrameImages.paint(p, GHOSTTY_IMAGE_LAYER_BELOW_BACKGROUND, imageGeometry);
+
+	const auto cols = static_cast<size_t>(this->mCols);
+	this->mFrameCells.resize(cols * static_cast<size_t>(this->mRows));
+	FrameCell cursorCell;
 	QColor contrastText, contrastBg, contrastResult; // neighbors mostly have the same colors
 
 	ghostty_render_state_get(this->mRender, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &this->mRowIter);
-	for (int r = 0; r < this->mRows && ghostty_render_state_row_iterator_next(this->mRowIter); r++) {
+	int rows = 0;
+	for (; rows < this->mRows && ghostty_render_state_row_iterator_next(this->mRowIter); rows++) {
+		const int r = rows;
 		const qreal y = this->mPaddingY + r * this->mCellH;
+		const auto row = std::span(this->mFrameCells).subspan(static_cast<size_t>(r) * cols, cols);
 
 		auto rowSelection = GHOSTTY_INIT_SIZED(GhosttyRenderStateRowSelection);
 		const bool hasSelection = ghostty_render_state_row_get(this->mRowIter, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &rowSelection) == GHOSTTY_SUCCESS;
@@ -1842,7 +1919,7 @@ void TerminalItem::paint(QPainter* p) {
 				uint32_t codepoints[16];
 				GhosttyCodepointBuffer graphemes {codepoints, 16, 0};
 				const auto result = ghostty_render_state_row_cells_get(this->mRowCells, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_BUF, &graphemes);
-				if ((result == GHOSTTY_SUCCESS || result == GHOSTTY_OUT_OF_SPACE) && graphemes.len > 0) {
+				if ((result == GHOSTTY_SUCCESS || result == GHOSTTY_OUT_OF_SPACE) && graphemes.len > 0 && codepoints[0] != images::Placeholder) {
 					cell.text = QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(std::min<size_t>(graphemes.len, 16)));
 				}
 			}
@@ -1863,7 +1940,7 @@ void TerminalItem::paint(QPainter* p) {
 			// After the contrast, so that faint text stays fainter than the rest.
 			if (cell.style.flags & GHOSTTY_STYLE_FLAG_FAINT) cell.fg = mix(cell.bg, cell.fg, 0.6);
 		}
-		for (; c < this->mCols; c++) row[static_cast<size_t>(c)] = Cell {{}, defaultFg, defaultBg, {}, 1, false};
+		for (; c < this->mCols; c++) row[static_cast<size_t>(c)] = FrameCell {{}, defaultFg, defaultBg, {}, 1, false};
 
 		// search matches; a selection stays on top
 		if (this->mFrameShowsMatches) {
@@ -1904,8 +1981,14 @@ void TerminalItem::paint(QPainter* p) {
 			}
 			x = end;
 		}
+	}
 
-		// glyphs and decorations
+	this->mFrameImages.paint(p, GHOSTTY_IMAGE_LAYER_BELOW_TEXT, imageGeometry);
+
+	// glyphs and decorations
+	for (int r = 0; r < rows; r++) {
+		const qreal y = this->mPaddingY + r * this->mCellH;
+		const auto row = std::span(this->mFrameCells).subspan(static_cast<size_t>(r) * cols, cols);
 		for (int x = 0; x < this->mCols; x++) {
 			const auto& cell = row[static_cast<size_t>(x)];
 			const qreal cx = this->mPaddingX + x * this->mCellW;
@@ -1958,6 +2041,8 @@ void TerminalItem::paint(QPainter* p) {
 			}
 		}
 	}
+
+	this->mFrameImages.paint(p, GHOSTTY_IMAGE_LAYER_ABOVE_TEXT, imageGeometry);
 
 	// cursor
 	this->mCursorBlinking = cursor.blinking;
@@ -2180,14 +2265,19 @@ void TerminalItem::sendMouse(GhosttyMouseAction action, GhosttyMouseButton butto
 	const auto lock = this->lockTerminal();
 	ghostty_mouse_encoder_set_from_terminal(this->mMouseEncoder, this->mTerm);
 	auto size = GHOSTTY_INIT_SIZED(GhosttyMouseEncoderSize);
-	size.screen_width = static_cast<uint32_t>(this->width());
-	size.screen_height = static_cast<uint32_t>(this->height());
-	size.cell_width = static_cast<uint32_t>(this->mCellW);
-	size.cell_height = static_cast<uint32_t>(this->mCellH);
-	size.padding_left = static_cast<uint32_t>(this->mPaddingX);
-	size.padding_top = static_cast<uint32_t>(this->mPaddingY);
-	size.padding_right = static_cast<uint32_t>(std::max(0.0, this->width() - this->mPaddingX - this->mCols * this->mCellW));
-	size.padding_bottom = static_cast<uint32_t>(std::max(0.0, this->height() - this->mPaddingY - this->mRows * this->mCellH));
+	// In the pixels programs are told, for those that ask for the position in pixels.
+	const qreal fx = this->mCellPixels.width() / this->mCellW;
+	const qreal fy = this->mCellPixels.height() / this->mCellH;
+	const int left = qRound(this->mPaddingX * fx);
+	const int top = qRound(this->mPaddingY * fy);
+	size.screen_width = static_cast<uint32_t>(this->width() * fx);
+	size.screen_height = static_cast<uint32_t>(this->height() * fy);
+	size.cell_width = static_cast<uint32_t>(this->mCellPixels.width());
+	size.cell_height = static_cast<uint32_t>(this->mCellPixels.height());
+	size.padding_left = static_cast<uint32_t>(left);
+	size.padding_top = static_cast<uint32_t>(top);
+	size.padding_right = static_cast<uint32_t>(std::max(0.0, this->width() * fx - left - this->mCols * this->mCellPixels.width()));
+	size.padding_bottom = static_cast<uint32_t>(std::max(0.0, this->height() * fy - top - this->mRows * this->mCellPixels.height()));
 	ghostty_mouse_encoder_set(this->mMouseEncoder, GHOSTTY_MOUSE_ENCODER_OPT_SIZE, &size);
 	const bool anyPressed = this->mMouseButtonsDown > 0;
 	ghostty_mouse_encoder_set(this->mMouseEncoder, GHOSTTY_MOUSE_ENCODER_OPT_ANY_BUTTON_PRESSED, &anyPressed);
@@ -2196,7 +2286,8 @@ void TerminalItem::sendMouse(GhosttyMouseAction action, GhosttyMouseButton butto
 	if (button == GHOSTTY_MOUSE_BUTTON_UNKNOWN) ghostty_mouse_event_clear_button(this->mMouseEvent);
 	else ghostty_mouse_event_set_button(this->mMouseEvent, button);
 	ghostty_mouse_event_set_mods(this->mMouseEvent, modsOf(mods));
-	ghostty_mouse_event_set_position(this->mMouseEvent, GhosttyMousePosition {static_cast<float>(pos.x()), static_cast<float>(pos.y())});
+	ghostty_mouse_event_set_position(this->mMouseEvent, GhosttyMousePosition {
+	    static_cast<float>(left + (pos.x() - this->mPaddingX) * fx), static_cast<float>(top + (pos.y() - this->mPaddingY) * fy)});
 
 	uint8_t buf[64];
 	size_t written = 0;
@@ -2892,7 +2983,7 @@ bool TerminalItem::appendRowText(int y, QString& text, std::vector<TextCell>& ce
 
 		uint32_t codepoints[16];
 		size_t count = 0;
-		if (ghostty_grid_ref_graphemes(&ref, codepoints, 16, &count) == GHOSTTY_SUCCESS && count > 0) {
+		if (ghostty_grid_ref_graphemes(&ref, codepoints, 16, &count) == GHOSTTY_SUCCESS && count > 0 && codepoints[0] != images::Placeholder) {
 			const auto chars = QString::fromUcs4(reinterpret_cast<const char32_t*>(codepoints), static_cast<qsizetype>(std::min<size_t>(count, 16)));
 			for (const QChar ch: chars) {
 				text += ch;

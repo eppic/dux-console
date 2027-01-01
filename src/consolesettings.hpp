@@ -31,6 +31,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(bool cursorBlink READ cursorBlink NOTIFY changed)
 	Q_PROPERTY(int scrollbackLines READ scrollbackLines NOTIFY changed)
 	Q_PROPERTY(int scrollbackMemory READ scrollbackMemory NOTIFY changed)
+	Q_PROPERTY(int imageMemory READ imageMemory NOTIFY changed)
 	Q_PROPERTY(int paddingX READ paddingX NOTIFY changed)
 	Q_PROPERTY(int paddingY READ paddingY NOTIFY changed)
 	Q_PROPERTY(QString command READ command NOTIFY changed)
@@ -97,6 +98,7 @@ public:
 		bool cursorBlink = true;
 		int scrollbackLines = 10000;
 		int scrollbackMemory = 200; // MB per terminal, 0 = no limit; the first limit reached counts
+		int imageMemory = 320; // MB for images per terminal and screen (normal, full-screen), 0 = no images
 		int paddingX = 6;
 		int paddingY = 6;
 		QString command;
@@ -167,6 +169,7 @@ public:
 	[[nodiscard]] bool cursorBlink() const { return this->mValues.cursorBlink; }
 	[[nodiscard]] int scrollbackLines() const { return this->mValues.scrollbackLines; }
 	[[nodiscard]] int scrollbackMemory() const { return this->mValues.scrollbackMemory; }
+	[[nodiscard]] int imageMemory() const { return this->mValues.imageMemory; }
 	[[nodiscard]] int paddingX() const { return this->mValues.paddingX; }
 	[[nodiscard]] int paddingY() const { return this->mValues.paddingY; }
 	[[nodiscard]] QString command() const { return this->mValues.command; }

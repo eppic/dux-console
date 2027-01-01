@@ -189,6 +189,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.flag("cursorBlink", v.cursorBlink);
 	r.number("scrollbackLines", 0, 1000000, v.scrollbackLines);
 	r.number("scrollbackMemory", 0, 1000000, v.scrollbackMemory);
+	r.number("imageMemory", 0, 4000, v.imageMemory);
 	r.number("paddingX", 0, 1000, v.paddingX);
 	r.number("paddingY", 0, 1000, v.paddingY);
 	r.choice("tabBar", {"always", "multiple"}, v.tabBar);
@@ -315,6 +316,7 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"cursorBlink", v.cursorBlink},
 	    {"scrollbackLines", v.scrollbackLines},
 	    {"scrollbackMemory", v.scrollbackMemory},
+	    {"imageMemory", v.imageMemory},
 	    {"paddingX", v.paddingX},
 	    {"paddingY", v.paddingY},
 	    {"command", v.command},

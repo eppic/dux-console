@@ -520,6 +520,17 @@ private slots:
 		QCOMPARE(problems.size(), 1);
 	}
 
+	void imageMemoryLimit() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.imageMemory, 320);
+		QVERIFY(ConsoleSettings::parse(R"({"imageMemory": 0})", v));
+		QCOMPARE(v.imageMemory, 0);
+		QStringList problems;
+		QVERIFY(ConsoleSettings::parse(R"({"imageMemory": 5000})", v, nullptr, &problems));
+		QCOMPARE(v.imageMemory, 320);
+		QCOMPARE(problems.size(), 1);
+	}
+
 	void mouseShiftCaptureModes() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.mouseShiftCapture, QString("app"));
