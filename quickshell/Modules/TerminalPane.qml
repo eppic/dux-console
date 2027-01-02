@@ -92,9 +92,12 @@ TerminalView {
     // The minimap takes room from the text, so the program gets fewer columns while it shows. None for
     // full-screen programs, which have no history, and in windows too narrow to spare the room.
     property Component minimapComponent: null
-    readonly property real minimapWidth: Style.spacingXL * 4
+    readonly property real minimapMaxWidth: Style.spacingXL * 4
     readonly property real scrollbarRoom: Style.scrollbarThickness + Style.scrollbarGap * 2
-    readonly property bool minimapShown: !altScreen && width >= minimapWidth * 4 && (AppSettings.minimap === "always" || (AppSettings.minimap === "search" && findBar.opened))
+    // A pixel for each column of the text beside it, more would stay empty. Not from `columns`, which
+    // depend on this.
+    readonly property real minimapWidth: Math.min(minimapMaxWidth, Math.ceil((width - paddingX * 2 - scrollbarRoom) / (cellWidth + 1)))
+    readonly property bool minimapShown: !altScreen && width >= minimapMaxWidth * 4 && (AppSettings.minimap === "always" || (AppSettings.minimap === "search" && findBar.opened))
 
     reservedRight: minimapShown ? minimapWidth + scrollbarRoom : 0
 
