@@ -42,6 +42,8 @@ namespace {
 constexpr int BlinkMs = 530;
 constexpr int WheelLines = 3;
 constexpr int SearchRefreshMs = 150;
+// Full-screen programs draw over what was found, and a screen is read quickly.
+constexpr int ScreenSearchRefreshMs = 30;
 constexpr int MaxMatches = 100000;
 constexpr int MarkResolution = 1024; // marks closer than this part of the bar are one
 constexpr int MaxLinkRows = 20;       // how far up and down a link is followed across wrapped rows
@@ -419,7 +421,6 @@ TerminalItem::TerminalItem(QQuickItem* parent): QQuickPaintedItem(parent) {
 
 	// New output while searching: the matches follow, a few times a second at most.
 	this->mSearchRefresh.setSingleShot(true);
-	this->mSearchRefresh.setInterval(SearchRefreshMs);
 	QObject::connect(&this->mSearchRefresh, &QTimer::timeout, this, [this] { this->runSearch(true); });
 }
 
@@ -1013,7 +1014,9 @@ void TerminalItem::onHoldTimeout() {
 }
 
 void TerminalItem::terminalChanged() {
-	if (!this->mSearchQuery.isEmpty() && !this->mSearchRefresh.isActive()) this->mSearchRefresh.start();
+	if (!this->mSearchQuery.isEmpty() && !this->mSearchRefresh.isActive()) {
+		this->mSearchRefresh.start(this->altScreen() ? ScreenSearchRefreshMs : SearchRefreshMs);
+	}
 	emit this->contentChanged();
 }
 
@@ -1431,7 +1434,7 @@ void TerminalItem::refreshScrollState() {
 		this->clearSelection();
 		this->mAutoscroll.stop();
 		ghostty_selection_gesture_reset(this->mGesture, this->mTerm);
-		if (alt) this->endSearch();
+		this->endSearch(); // what it found is on the other screen
 		changed = true;
 	}
 	// While the user reads history the view stays on its lines; it must not drift past the limit.
@@ -1870,7 +1873,7 @@ void TerminalItem::paint(QPainter* p) {
 			this->mFrameLinks.clear();
 			if (allLinks) this->mFrameLinks = this->visibleLinks(); // underlined
 			if (this->mHoverLink.valid()) this->mFrameLinks.push_back(this->mHoverLink);
-			this->mFrameShowsMatches = !this->mMatches.empty() && !this->altScreen() && this->searchShift(&this->mFrameShift);
+			this->mFrameShowsMatches = !this->mMatches.empty() && this->searchShift(&this->mFrameShift);
 		}
 	}
 	ghostty_render_state_end_update(this->mRender);
@@ -3031,6 +3034,7 @@ int TerminalItem::viewportBottomRow() const {
 bool TerminalItem::searchShift(int* out) const {
 	const auto lock = this->lockTerminal();
 	GhosttyPointCoordinate p {};
+	if (this->altScreen() != this->mSearchedAlt) return false;
 	if (!this->mSearchAnchor || ghostty_tracked_grid_ref_point(this->mSearchAnchor, GHOSTTY_POINT_TAG_SCREEN, &p) != GHOSTTY_SUCCESS) {
 		return false;
 	}
@@ -3085,7 +3089,7 @@ bool TerminalItem::rowWraps(int y) const {
 	return wraps;
 }
 
-// History and screen as one text: a line the terminal wrapped is joined with the next, every
+// History and screen as one text (a full-screen program only has the screen): a line the terminal wrapped is joined with the next, every
 // other line ends in '\n'. Rows past scrollbackLines are left out, the view never shows them.
 void TerminalItem::readSearchText() {
 	const auto lock = this->lockTerminal();
@@ -3113,6 +3117,7 @@ void TerminalItem::readSearchText() {
 	if (this->mSearchAnchor) ghostty_tracked_grid_ref_set(this->mSearchAnchor, this->mTerm, bottom);
 	else ghostty_terminal_grid_ref_track(this->mTerm, bottom, &this->mSearchAnchor);
 	this->mSearchAnchorY = std::max(0, total - 1);
+	this->mSearchedAlt = this->altScreen();
 }
 
 void TerminalItem::runSearch(bool keep) {
@@ -3165,7 +3170,7 @@ void TerminalItem::runSearch(bool keep) {
 }
 
 void TerminalItem::search(const QString& text, bool caseSensitive, bool wholeWord, bool regex) {
-	if (text.isEmpty() || this->altScreen()) {
+	if (text.isEmpty()) {
 		this->endSearch();
 		return;
 	}

@@ -291,7 +291,8 @@ public:
 	// Done with a kept terminal: sends exited().
 	Q_INVOKABLE void dismiss();
 	// Marks every match of `text` and makes the one nearest above the bottom of the view current.
-	// An empty text ends the search. Nothing is found while a full-screen app shows.
+	// An empty text ends the search, and so does a full-screen app that starts or
+	// ends. While one shows, only the screen is searched: it has no history.
 	Q_INVOKABLE void search(const QString& text, bool caseSensitive, bool wholeWord, bool regex);
 	// Next goes up into older output, previous down to newer; both wrap around.
 	Q_INVOKABLE void findNext();
@@ -592,7 +593,8 @@ private:
 	void runSearch(bool keep);
 	void selectMatch(int index, bool scroll);
 	void scrollToMatch(const SearchMatch& match);
-	// How far the rows moved since the matches were found (old history dropped); false if unknown.
+	// How far the rows moved since the matches were found (old history dropped); false if unknown
+	// or if they are on the screen that does not show now.
 	[[nodiscard]] bool searchShift(int* out) const;
 	[[nodiscard]] int viewportBottomRow() const;
 	void terminalChanged();
@@ -687,6 +689,7 @@ private:
 	uint64_t mSearchTextGeneration = UINT64_MAX;
 	GhosttyTrackedGridRef mSearchAnchor = nullptr; // the bottom row when the text was read
 	int mSearchAnchorY = 0;
+	bool mSearchedAlt = false; // the text was that of a full-screen program
 	QTimer mSearchRefresh;
 	QList<qreal> mSearchMarks;
 	qreal mSearchCurrentMark = -1;

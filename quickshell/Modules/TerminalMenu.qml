@@ -97,7 +97,6 @@ ConsoleMenu {
         iconName: "search"
         text: I18n.tr("Find…", "terminal menu item, opens the find bar")
         shortcutText: window.hint("find")
-        enabled: !(window.currentPane?.altScreen ?? false)
         onClicked: {
             terminalMenu.close();
             window.currentPane?.openFind();

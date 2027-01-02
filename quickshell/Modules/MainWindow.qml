@@ -1162,13 +1162,16 @@ FloatingWindow {
         onActivated: window.currentPane?.openFind()
     }
 
+    // Full-screen programs get F3 themselves, unless the find bar is open.
     Shortcut {
         sequences: AppSettings.keybinds.findNext ?? []
+        enabled: !(window.currentPane?.altScreen ?? false) || window.currentPane.findOpened
         onActivated: window.currentPane?.stepFind(true)
     }
 
     Shortcut {
         sequences: AppSettings.keybinds.findPrevious ?? []
+        enabled: !(window.currentPane?.altScreen ?? false) || window.currentPane.findOpened
         onActivated: window.currentPane?.stepFind(false)
     }
 

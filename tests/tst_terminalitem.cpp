@@ -2123,8 +2123,36 @@ private slots:
 		QCOMPARE(t->searchMatchCount(), 1);
 		QTRY_COMPARE_WITH_TIMEOUT(t->searchMatchCount(), 0, 3000);
 		QVERIFY(t->altScreen());
+	}
+
+	// Only what shows is found there, and the matches follow what the program draws.
+	void searchInAFullScreenProgram() {
+		auto t = make("printf 'hit\\n'; sleep 0.3; printf '\\033[?1049h\\033[Hhit one\\r\\nhit two'; sleep 1; printf '\\033[H\\033[2J\\033[4;1Ha hit'; sleep 1; printf '\\033[?1049l'; sleep 5");
+		t->setBackground(QColor(0, 0, 0));
+		t->setCurrentMatchColor(QColor(0, 200, 0));
+		QSignalSpy switched(t.get(), &TerminalItem::scrollChanged);
+		QTRY_VERIFY_WITH_TIMEOUT(t->altScreen() && t->screenText().contains("two") && !switched.isEmpty(), 3000);
+		auto colorAt = [&](int col, int row) {
+			QImage img(t->size().toSize(), QImage::Format_ARGB32);
+			QPainter painter(&img);
+			t->paint(&painter);
+			painter.end();
+			return img.pixelColor(int(col * t->cellWidth()) + 1, int(row * t->cellHeight()) + 1).name();
+		};
+		const QString current = QColor(0, 200, 0).name();
 		t->search("hit", false, false, false);
-		QCOMPARE(t->searchMatchCount(), 0); // nothing to find there
+		QCOMPARE(t->searchMatchCount(), 2);
+		QCOMPARE(colorAt(0, 1), current);
+		t->findNext();
+		QCOMPARE(t->searchCurrent(), 2);
+		QCOMPARE(colorAt(0, 0), current);
+		QTRY_COMPARE_WITH_TIMEOUT(t->searchMatchCount(), 1, 3000);
+		QCOMPARE(colorAt(2, 3), current);
+		QVERIFY(colorAt(0, 0) != current);
+		QTRY_VERIFY_WITH_TIMEOUT(!t->altScreen(), 3000);
+		QTRY_COMPARE_WITH_TIMEOUT(t->searchMatchCount(), 0, 3000); // the program ended
+		t->search("hit", false, false, false);
+		QCOMPARE(t->searchMatchCount(), 1);
 	}
 
 	void searchMarksShowWhereMatchesAre() {

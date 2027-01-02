@@ -7,7 +7,7 @@ import qs.DCommon.Common
 import qs.DCommon.Widgets
 import qs.Services
 
-// Find in a terminal's history and screen, floating at its top right like the Dux Edit find bar.
+// Find in a terminal's history and screen (in full-screen programs just the screen), floating at its top right like the Dux Edit find bar.
 // The terminal does the matching; this keeps the query and the options.
 Item {
     id: root
@@ -32,8 +32,6 @@ Item {
 
     // `prefill` replaces the query when not empty.
     function open(prefill) {
-        if (terminal.altScreen)
-            return;
         opened = true;
         if (prefill !== "")
             findField.text = prefill;
@@ -109,18 +107,16 @@ Item {
         event.accepted = true;
     }
 
+    // A full-screen program started or ended: what was searched is gone.
+    readonly property bool altScreen: terminal.altScreen
+    onAltScreenChanged: close()
+
     Connections {
         target: root.terminal
 
         function onActiveFocusChanged() {
             if (root.terminal.activeFocus)
                 root.fieldFocused = false;
-        }
-
-        // Full-screen apps have no history to search.
-        function onAltScreenChanged() {
-            if (root.terminal.altScreen)
-                root.close();
         }
     }
 

@@ -79,6 +79,8 @@ TerminalView {
             forceActiveFocus();
     }
 
+    readonly property bool findOpened: findBar.opened
+
     // F3 and Shift+F3: the next (older) or previous (newer) match; they open the bar when it is closed.
     function stepFind(older) {
         if (!findBar.opened)
