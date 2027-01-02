@@ -7,6 +7,7 @@
 #include <QSizeF>
 #include <QString>
 #include <cstdint>
+#include <QRect>
 #include <map>
 #include <unordered_map>
 #include <utility>
@@ -29,6 +30,10 @@ bool decodePng(void* user, const GhosttyAllocator* allocator, const uint8_t* dat
 
 // Text without image placeholders, and empty if there was nothing else.
 QString withoutPlaceholders(const QString& text);
+
+// The cells that the images of the showing screen cover, rows counted from the oldest line of
+// history. Without those placed by placeholder cells. Needs the lock of the terminal.
+[[nodiscard]] std::vector<QRect> areas(GhosttyTerminal terminal);
 
 struct Geometry {
 	QRectF grid;  // where the cells are, in item coordinates

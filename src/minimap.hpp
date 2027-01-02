@@ -9,7 +9,7 @@
 #include "terminalitem.hpp"
 
 // A terminal's history and screen in small: every character is a dot in its color, two pixels per
-// line. What does not fit moves along while scrolling. Matches of a search stand out.
+// line. Images are boxes with an X. What does not fit moves along while scrolling. Matches of a search stand out.
 class TerminalMinimap: public QQuickItem {
 	Q_OBJECT
 	Q_PROPERTY(TerminalItem* terminal READ terminal WRITE setTerminal NOTIFY terminalChanged)
@@ -65,6 +65,7 @@ private:
 	void clear();
 	void readRows(int first, int rows, int columns);
 	void draw(const Layout& layout);
+	void drawImages(QPainter* p, const Layout& layout, int rows) const;
 
 	QPointer<TerminalItem> mTerminal;
 	qreal mSliderY = 0;

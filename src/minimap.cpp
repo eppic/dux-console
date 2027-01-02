@@ -167,6 +167,33 @@ void TerminalMinimap::readRows(int first, int rows, int columns) {
 	this->mColumns = columns;
 }
 
+// A box with an X stands for an image. One that is too low for the X is filled.
+void TerminalMinimap::drawImages(QPainter* p, const Layout& layout, int rows) const {
+	constexpr int MinSide = 4; // in cells
+	const QColor line = QColor::fromRgb(this->mTerminal->overviewGray(0.6));
+	const int thick = layout.column;
+	// What the terminal cuts off at the right is cut off here too.
+	const QRect visible(0, 0, std::min(this->mImage.width(), this->mTerminal->columns() * layout.column), this->mImage.height());
+	p->save();
+	p->setRenderHint(QPainter::Antialiasing);
+	p->setPen(QPen(line, thick * 1.5)); // smoothing makes slanted lines paler
+	for (const auto& cells: this->mTerminal->overviewImages(this->mFirst, rows)) {
+		const QRect box(cells.x() * layout.column, cells.y() * layout.line - layout.top(), cells.width() * layout.column, cells.height() * layout.line);
+		p->setClipRect(box & visible);
+		if (std::min(cells.width(), cells.height()) < MinSide) {
+			p->fillRect(box, QColor::fromRgb(this->mTerminal->overviewGray(0.35)));
+			continue;
+		}
+		p->drawLine(QLineF(box.x(), box.y(), box.x() + box.width(), box.y() + box.height()));
+		p->drawLine(QLineF(box.x(), box.y() + box.height(), box.x() + box.width(), box.y()));
+		p->fillRect(box.x(), box.y(), box.width(), thick, line);
+		p->fillRect(box.x(), box.y() + box.height() - thick, box.width(), thick, line);
+		p->fillRect(box.x(), box.y(), thick, box.height(), line);
+		p->fillRect(box.x() + box.width() - thick, box.y(), thick, box.height(), line);
+	}
+	p->restore();
+}
+
 void TerminalMinimap::draw(const Layout& layout) {
 	this->mImage.fill(Qt::transparent);
 	const auto columns = static_cast<size_t>(this->mColumns);
@@ -181,6 +208,7 @@ void TerminalMinimap::draw(const Layout& layout) {
 	const QColor color = this->mTerminal->currentMatchColor();
 	const QRgb text = this->mTerminal->currentMatchTextColor().rgb();
 	QPainter p(&this->mImage);
+	this->drawImages(&p, layout, rows);
 	for (const auto& match: this->mTerminal->overviewMatches(this->mFirst, rows)) {
 		p.fillRect(0, yOf(match.row), this->mImage.width(), layout.line, match.current ? color : withAlpha(color, 0.4F));
 		const auto line = std::span(cells).subspan(static_cast<size_t>(match.row - this->mFirst) * columns, columns);

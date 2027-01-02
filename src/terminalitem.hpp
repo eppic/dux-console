@@ -319,10 +319,16 @@ public:
 		int endX = 0; // inclusive
 		bool current = false;
 	};
-	// Fills `out` row by row with the first `columns` cells of each.
+	// Fills `out` row by row with the first `columns` cells of each. The cells of
+	// image placeholders are gray.
 	void readOverview(int firstRow, int columns, std::span<OverviewCell> out) const;
 	// The matches of the search in these rows, one for each row they cover.
 	[[nodiscard]] std::vector<OverviewMatch> overviewMatches(int firstRow, int rows) const;
+	// The cells under the images that reach into these rows; they can begin before and end after them,
+	// and go on to the right of the last column.
+	[[nodiscard]] std::vector<QRect> overviewImages(int firstRow, int rows) const;
+	// Between the background (0) and the text color (1).
+	[[nodiscard]] QRgb overviewGray(qreal strength) const;
 	// Another number whenever the text may have changed.
 	[[nodiscard]] uint64_t contentGeneration() const { return this->mGeneration.load(); }
 	// Shows the directory the program is in with the desktop's file manager.
@@ -493,6 +499,7 @@ private:
 	// Lines of history the terminal holds, including lines past scrollbackLines that it has not
 	// dropped yet (it drops whole pages); the view never shows those.
 	[[nodiscard]] int historyRows() const;
+	[[nodiscard]] QColor colorNow(GhosttyTerminalData which, const QColor& fallback) const;
 	[[nodiscard]] GhosttyTerminalScrollbar scrollbar() const;
 	[[nodiscard]] bool modeEnabled(GhosttyMode mode) const;
 	[[nodiscard]] bool mouseTracking() const;

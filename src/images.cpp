@@ -336,6 +336,30 @@ void Writer::makeRoom(GhosttyTerminal terminal) {
 	index(terminal, missing);
 }
 
+std::vector<QRect> areas(GhosttyTerminal terminal) {
+	std::vector<QRect> found;
+	const auto graphics = terminalValue<GhosttyKittyGraphics>(terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS);
+	GhosttyKittyGraphicsPlacementIterator it = nullptr;
+	if (!graphics || ghostty_kitty_graphics_placement_iterator_new(nullptr, &it) != GHOSTTY_SUCCESS) return found;
+	if (ghostty_kitty_graphics_get(graphics, GHOSTTY_KITTY_GRAPHICS_DATA_PLACEMENT_ITERATOR, &it) == GHOSTTY_SUCCESS) {
+		while (ghostty_kitty_graphics_placement_next(it)) {
+			uint32_t id = 0;
+			ghostty_kitty_graphics_placement_get(it, GHOSTTY_KITTY_GRAPHICS_PLACEMENT_DATA_IMAGE_ID, &id);
+			const auto image = ghostty_kitty_graphics_image(graphics, id);
+			GhosttySelection area {};
+			GhosttyPointCoordinate start {};
+			uint32_t columns = 0;
+			uint32_t rows = 0;
+			if (!image || ghostty_kitty_graphics_placement_rect(it, image, terminal, &area) != GHOSTTY_SUCCESS
+			    || ghostty_terminal_point_from_grid_ref(terminal, &area.start, GHOSTTY_POINT_TAG_SCREEN, &start) != GHOSTTY_SUCCESS
+			    || ghostty_kitty_graphics_placement_grid_size(it, image, terminal, &columns, &rows) != GHOSTTY_SUCCESS) continue;
+			found.emplace_back(start.x, static_cast<int>(start.y), static_cast<int>(columns), static_cast<int>(rows));
+		}
+	}
+	ghostty_kitty_graphics_placement_iterator_free(it);
+	return found;
+}
+
 Writer::~Writer() {
 	for (const auto& [key, followed]: this->mFollowed) ghostty_tracked_grid_ref_free(followed.row);
 }

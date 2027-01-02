@@ -3275,6 +3275,13 @@ void TerminalItem::selectMatchAt(qreal position) {
 
 // ---- overview -----------------------------------------------------------------
 
+// A program can have set another one.
+QColor TerminalItem::colorNow(GhosttyTerminalData which, const QColor& fallback) const {
+	const auto lock = this->lockTerminal();
+	GhosttyColorRgb rgb {};
+	return ghostty_terminal_get(this->mTerm, which, &rgb) == GHOSTTY_SUCCESS ? fromRgb(rgb) : fallback;
+}
+
 void TerminalItem::readOverview(int firstRow, int columns, std::span<OverviewCell> out) const {
 	std::ranges::fill(out, OverviewCell {});
 	if (columns <= 0) return;
@@ -3283,12 +3290,8 @@ void TerminalItem::readOverview(int firstRow, int columns, std::span<OverviewCel
 
 	GhosttyColorRgb palette[256] {};
 	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, palette);
-	const auto colorOr = [this](GhosttyTerminalData which, const QColor& fallback) {
-		GhosttyColorRgb rgb {};
-		return ghostty_terminal_get(this->mTerm, which, &rgb) == GHOSTTY_SUCCESS ? fromRgb(rgb) : fallback;
-	};
-	const QColor defaultText = colorOr(GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, this->mForeground);
-	const QColor defaultBackground = colorOr(GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, this->mBackground);
+	const QColor defaultText = this->colorNow(GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, this->mForeground);
+	const QColor defaultBackground = this->colorNow(GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, this->mBackground);
 	const auto resolve = [&palette](const GhosttyStyleColor& color, const QColor& fallback) {
 		switch (color.tag) {
 		case GHOSTTY_STYLE_COLOR_PALETTE: return fromRgb(palette[color.value.palette]);
@@ -3296,6 +3299,8 @@ void TerminalItem::readOverview(int firstRow, int columns, std::span<OverviewCel
 		default: return fallback;
 		}
 	};
+
+	const QRgb imageColor = this->overviewGray(0.35);
 
 	// Neighbors mostly look the same.
 	GhosttyStyleId lastId = 0;
@@ -3356,13 +3361,33 @@ void TerminalItem::readOverview(int firstRow, int columns, std::span<OverviewCel
 			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &character);
 			GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
 			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
-			if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL && x > 0) {
+			if (character == images::Placeholder) {
+				to.background = imageColor;
+			} else if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL && x > 0) {
 				to.text = out[static_cast<size_t>(row) * static_cast<size_t>(columns) + static_cast<size_t>(x) - 1].text;
-			} else if (character > U' ' && character != 0xa0 && character != images::Placeholder && !invisible) {
+			} else if (character > U' ' && character != 0xa0 && !invisible) {
 				to.text = text;
 			}
 		}
 	}
+}
+
+std::vector<QRect> TerminalItem::overviewImages(int firstRow, int rows) const {
+	const auto lock = this->lockTerminal();
+	const int top = this->historyRows() - this->scrollbackCount();
+	std::vector<QRect> found;
+	for (auto area: images::areas(this->mTerm)) {
+		area.translate(0, -top);
+		if (area.bottom() < firstRow || area.top() >= firstRow + rows) continue;
+		found.push_back(area);
+	}
+	return found;
+}
+
+QRgb TerminalItem::overviewGray(qreal strength) const {
+	const auto lock = this->lockTerminal();
+	return mix(this->colorNow(GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, this->mBackground),
+	    this->colorNow(GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, this->mForeground), strength).rgb();
 }
 
 std::vector<TerminalItem::OverviewMatch> TerminalItem::overviewMatches(int firstRow, int rows) const {
