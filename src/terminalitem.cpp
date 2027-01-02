@@ -553,6 +553,13 @@ void TerminalItem::setPaddingY(int v) {
 	this->update();
 }
 
+void TerminalItem::setReservedRight(qreal v) {
+	if (v == this->mReservedRight) return;
+	this->mReservedRight = v;
+	emit this->reservedRightChanged();
+	this->recalcGrid();
+}
+
 void TerminalItem::setForeground(const QColor& v) {
 	if (v == this->mForeground) return;
 	this->mForeground = v;
@@ -807,7 +814,7 @@ void TerminalItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGe
 
 void TerminalItem::recalcGrid() {
 	if (this->width() <= 0 || this->height() <= 0) return;
-	const int cols = std::clamp(static_cast<int>((this->width() - 2.0 * this->mPaddingX) / this->mCellW), 2, 0xffff);
+	const int cols = std::clamp(static_cast<int>((this->width() - this->mReservedRight - 2.0 * this->mPaddingX) / this->mCellW), 2, 0xffff);
 	const int rows = std::clamp(static_cast<int>((this->height() - 2.0 * this->mPaddingY) / this->mCellH), 1, 0xffff);
 	const bool sizeChanged = cols != this->mCols || rows != this->mRows;
 	const qreal scale = this->window() ? this->window()->effectiveDevicePixelRatio() : 1;
@@ -1007,6 +1014,7 @@ void TerminalItem::onHoldTimeout() {
 
 void TerminalItem::terminalChanged() {
 	if (!this->mSearchQuery.isEmpty() && !this->mSearchRefresh.isActive()) this->mSearchRefresh.start();
+	emit this->contentChanged();
 }
 
 void TerminalItem::onPtyFinished(int code) {
@@ -3258,4 +3266,113 @@ void TerminalItem::selectMatchAt(qreal position) {
 	auto best = it == this->mMatches.end() ? it - 1 : it;
 	if (it != this->mMatches.begin() && it != this->mMatches.end() && row - (it - 1)->startY < it->startY - row) best = it - 1;
 	this->selectMatch(static_cast<int>(best - this->mMatches.begin()), true);
+}
+
+// ---- overview -----------------------------------------------------------------
+
+void TerminalItem::readOverview(int firstRow, int columns, std::span<OverviewCell> out) const {
+	std::ranges::fill(out, OverviewCell {});
+	if (columns <= 0) return;
+	const auto lock = this->lockTerminal();
+	this->historyUsed();
+
+	GhosttyColorRgb palette[256] {};
+	ghostty_terminal_get(this->mTerm, GHOSTTY_TERMINAL_DATA_COLOR_PALETTE, palette);
+	const auto colorOr = [this](GhosttyTerminalData which, const QColor& fallback) {
+		GhosttyColorRgb rgb {};
+		return ghostty_terminal_get(this->mTerm, which, &rgb) == GHOSTTY_SUCCESS ? fromRgb(rgb) : fallback;
+	};
+	const QColor defaultText = colorOr(GHOSTTY_TERMINAL_DATA_COLOR_FOREGROUND, this->mForeground);
+	const QColor defaultBackground = colorOr(GHOSTTY_TERMINAL_DATA_COLOR_BACKGROUND, this->mBackground);
+	const auto resolve = [&palette](const GhosttyStyleColor& color, const QColor& fallback) {
+		switch (color.tag) {
+		case GHOSTTY_STYLE_COLOR_PALETTE: return fromRgb(palette[color.value.palette]);
+		case GHOSTTY_STYLE_COLOR_RGB: return fromRgb(color.value.rgb);
+		default: return fallback;
+		}
+	};
+
+	// Neighbors mostly look the same.
+	GhosttyStyleId lastId = 0;
+	void* lastPage = nullptr; // style numbers belong to a page
+	bool known = false;
+	bool invisible = false;
+	QRgb text = 0;
+	QRgb background = 0;
+	const auto setColors = [&](const GhosttyStyle& style) {
+		QColor fg = resolve(style.fg_color, defaultText);
+		QColor bg = resolve(style.bg_color, defaultBackground);
+		if (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) std::swap(fg, bg);
+		if (this->mMinimumContrast > 1) fg = contrast::readable(fg, bg, this->mMinimumContrast);
+		if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) fg = mix(bg, fg, 0.6);
+		invisible = style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE;
+		text = fg.rgb();
+		background = bg == defaultBackground ? 0 : bg.rgb();
+	};
+
+	const int top = this->historyRows() - this->scrollbackCount() + firstRow;
+	const int rows = static_cast<int>(out.size()) / columns;
+	for (int row = 0; row < rows; row++) {
+		for (int x = 0; x < std::min(columns, this->mCols); x++) {
+			GhosttyGridRef ref {};
+			if (ghostty_terminal_grid_ref(this->mTerm, point(GHOSTTY_POINT_TAG_SCREEN, x, top + row), &ref) != GHOSTTY_SUCCESS) break;
+			GhosttyCell cell = 0;
+			ghostty_grid_ref_cell(&ref, &cell);
+			if (cell == 0) continue; // never written to
+			auto& to = out[static_cast<size_t>(row) * static_cast<size_t>(columns) + static_cast<size_t>(x)];
+
+			GhosttyCellContentTag tag = GHOSTTY_CELL_CONTENT_CODEPOINT;
+			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CONTENT_TAG, &tag);
+			if (tag == GHOSTTY_CELL_CONTENT_BG_COLOR_PALETTE) {
+				GhosttyColorPaletteIndex index = 0;
+				ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_PALETTE, &index);
+				to.background = fromRgb(palette[index]).rgb();
+				continue;
+			}
+			if (tag == GHOSTTY_CELL_CONTENT_BG_COLOR_RGB) {
+				GhosttyColorRgb rgb {};
+				ghostty_cell_get(cell, GHOSTTY_CELL_DATA_COLOR_RGB, &rgb);
+				to.background = fromRgb(rgb).rgb();
+				continue;
+			}
+
+			GhosttyStyleId id = 0;
+			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_STYLE_ID, &id);
+			if (!known || id != lastId || ref.node != lastPage) {
+				GhosttyStyle style {};
+				ghostty_grid_ref_style(&ref, &style);
+				setColors(style);
+				known = true;
+				lastId = id;
+				lastPage = ref.node;
+			}
+			to.background = background;
+			uint32_t character = 0;
+			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &character);
+			GhosttyCellWide wide = GHOSTTY_CELL_WIDE_NARROW;
+			ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &wide);
+			if (wide == GHOSTTY_CELL_WIDE_SPACER_TAIL && x > 0) {
+				to.text = out[static_cast<size_t>(row) * static_cast<size_t>(columns) + static_cast<size_t>(x) - 1].text;
+			} else if (character > U' ' && character != 0xa0 && character != images::Placeholder && !invisible) {
+				to.text = text;
+			}
+		}
+	}
+}
+
+std::vector<TerminalItem::OverviewMatch> TerminalItem::overviewMatches(int firstRow, int rows) const {
+	std::vector<OverviewMatch> found;
+	const auto lock = this->lockTerminal();
+	int shift = 0;
+	if (this->mMatches.empty() || !this->searchShift(&shift)) return found;
+	shift -= this->historyRows() - this->scrollbackCount(); // from the rows mMatches uses to ours
+	const auto begin = std::lower_bound(this->mMatches.begin(), this->mMatches.end(), firstRow,
+	    [shift](const SearchMatch& m, int row) { return m.endY + shift < row; });
+	for (auto it = begin; it != this->mMatches.end() && it->startY + shift < firstRow + rows; ++it) {
+		const bool current = it - this->mMatches.begin() == this->mCurrentMatch;
+		for (int y = std::max(it->startY, firstRow - shift); y <= it->endY && y + shift < firstRow + rows; y++) {
+			found.push_back({y + shift, y == it->startY ? it->startX : 0, y == it->endY ? it->endX : this->mCols - 1, current});
+		}
+	}
+	return found;
 }

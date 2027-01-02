@@ -45,10 +45,10 @@ Item {
     function close() {
         if (!opened)
             return;
+        queryTimer.stop();
+        terminal.endSearch(); // first: the text may get wider now, and would be searched again
         opened = false;
         fieldFocused = false;
-        queryTimer.stop();
-        terminal.endSearch();
         terminal.scrollOffset = 0;
         if (terminal.visible)
             terminal.forceActiveFocus();
@@ -86,10 +86,11 @@ Item {
     readonly property bool atBottom: position.startsWith("bottom")
     readonly property real margin: Style.spacingS
 
-    // The scrollbar runs along the right edge; the bar keeps clear of it there.
-    x: position.endsWith("Left") ? margin : position.endsWith("Center") ? (parent.width - width) / 2 : parent.width - width - Style.spacingL
+    // The minimap and the scrollbar are at the right edge; the bar keeps clear of them there.
+    readonly property real room: parent.width - terminal.reservedRight
+    x: position.endsWith("Left") ? margin : position.endsWith("Center") ? (room - width) / 2 : room - width - Style.spacingL
     y: atBottom ? parent.height - height - margin : margin
-    width: Math.min(parent.width - Style.spacingL * 2, 560)
+    width: Math.min(room - Style.spacingL * 2, 560)
     height: pill.height
     visible: opened
     z: 10

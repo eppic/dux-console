@@ -1,5 +1,6 @@
 import QtQuick
 import Dux.Console
+import qs.DCommon.Common
 import qs.Services
 
 // One terminal with the app's settings and DMS colors applied.
@@ -86,6 +87,25 @@ TerminalView {
             findBar.step(older);
     }
 
+    // The minimap takes room from the text, so the program gets fewer columns while it shows. None for
+    // full-screen programs, which have no history, and in windows too narrow to spare the room.
+    property Component minimapComponent: null
+    readonly property real minimapWidth: Style.spacingXL * 4
+    readonly property real scrollbarRoom: Style.scrollbarThickness + Style.scrollbarGap * 2
+    readonly property bool minimapShown: !altScreen && width >= minimapWidth * 4 && (AppSettings.minimap === "always" || (AppSettings.minimap === "search" && findBar.opened))
+
+    reservedRight: minimapShown ? minimapWidth + scrollbarRoom : 0
+
+    Loader {
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        x: pane.width - pane.reservedRight
+        width: pane.minimapWidth
+        active: pane.minimapShown && pane.visible
+        sourceComponent: pane.minimapComponent
+        onLoaded: item.terminal = pane
+    }
+
     TerminalScrollbar {
         terminal: pane
     }
@@ -110,6 +130,7 @@ TerminalView {
 
     LinkHint {
         terminal: pane
+        insetRight: pane.reservedRight
     }
 
     // Below the terminal, which makes room for it: the last lines are the interesting ones.
@@ -126,10 +147,12 @@ TerminalView {
 
     CopyHint {
         id: copyHint
+        insetRight: pane.reservedRight
     }
 
     ZoomHint {
         id: zoomHint
+        insetRight: pane.reservedRight
         zoom: pane.zoom
     }
 }

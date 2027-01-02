@@ -162,6 +162,15 @@ SettingsPage {
             model: [I18n.tr("Automatic", "scrollbar choice"), I18n.tr("Always", "scrollbar choice"), I18n.tr("Never", "scrollbar choice")]
             values: ["auto", "always", "never"]
         }
+
+        ChoiceRow {
+            text: I18n.tr("Minimap", "setting name")
+            settingKey: "minimap"
+            description: I18n.tr("The history in small beside the text. Full-screen programs have none", "setting description")
+            keywords: I18n.tr("overview search find", "settings search keywords, space separated, add synonyms in your language")
+            model: [I18n.tr("Always", "minimap choice"), I18n.tr("While Searching", "minimap choice"), I18n.tr("Never", "minimap choice")]
+            values: ["always", "search", "never"]
+        }
     }
 
     SettingsCard {

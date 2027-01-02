@@ -51,6 +51,8 @@ add_library(dux-console-core STATIC
     src/links.cpp
     src/localfile.cpp
     src/links.hpp
+    src/minimap.cpp
+    src/minimap.hpp
     src/notifier.cpp
     src/notifier.hpp
     src/places.cpp

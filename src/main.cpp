@@ -16,6 +16,7 @@
 #include "compositor.hpp"
 #include "consolesettings.hpp"
 #include "launchoptions.hpp"
+#include "minimap.hpp"
 #include "notifier.hpp"
 #include "remotecontrol.hpp"
 #include "systemtheme.hpp"
@@ -71,6 +72,7 @@ int main(int argc, char** argv) {
 	// Types are registered process-wide, before the runtime creates its engine.
 	qmlRegisterType<ConsoleSettings>("Dux.Console", 1, 0, "ConsoleSettings");
 	qmlRegisterType<TerminalItem>("Dux.Console", 1, 0, "TerminalView");
+	qmlRegisterType<TerminalMinimap>("Dux.Console", 1, 0, "TerminalMinimap");
 	qmlRegisterSingletonType<RemoteControl>("Dux.Console", 1, 0, "RemoteControl", [](QQmlEngine*, QJSEngine*) -> QObject* {
 		return new RemoteControl();
 	});

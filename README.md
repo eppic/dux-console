@@ -25,6 +25,7 @@ The terminal itself is [libghostty-vt](https://github.com/ghostty-org/ghostty), 
 
 - Tabs that can be renamed and reordered, with a dot when a program in one rings the bell
 - Search through the whole history, with regular expressions
+- A minimap of the history with the matches in it, while searching or always (can be turned off)
 - Images, animated ones too, from programs that use the Kitty graphics protocol, such as yazi and mpv
 - Ligatures such as `->` and `!=` with fonts that have them, taken apart at the cursor (can be turned off)
 - Lines, blocks and Braille graphs join without gaps in every font and at every scale

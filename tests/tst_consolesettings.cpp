@@ -110,6 +110,17 @@ private slots:
 		QCOMPARE(v.scrollbar, QString("auto"));
 	}
 
+	void minimapModes() {
+		ConsoleSettings::Values v;
+		QCOMPARE(v.minimap, QString("search"));
+		for (const auto* mode: {"always", "search", "never"}) {
+			QVERIFY(ConsoleSettings::parse(QStringLiteral(R"({"minimap": "%1"})").arg(mode).toUtf8(), v));
+			QCOMPARE(v.minimap, QString(mode));
+		}
+		QVERIFY(ConsoleSettings::parse(R"({"minimap": "sometimes"})", v));
+		QCOMPARE(v.minimap, QString("search"));
+	}
+
 	void findBarPositions() {
 		ConsoleSettings::Values v;
 		QCOMPARE(v.findBarPosition, QString("topRight"));

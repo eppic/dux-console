@@ -42,6 +42,7 @@ class ConsoleSettings: public QObject {
 	Q_PROPERTY(QString newTabDirectory READ newTabDirectory NOTIFY changed)
 	Q_PROPERTY(QString newWindowDirectory READ newWindowDirectory NOTIFY changed)
 	Q_PROPERTY(QString scrollbar READ scrollbar NOTIFY changed)
+	Q_PROPERTY(QString minimap READ minimap NOTIFY changed)
 	Q_PROPERTY(QString confirmClose READ confirmClose NOTIFY changed)
 	Q_PROPERTY(QString keepTabOpen READ keepTabOpen NOTIFY changed)
 	Q_PROPERTY(QString findBarPosition READ findBarPosition NOTIFY changed)
@@ -111,6 +112,7 @@ public:
 		QString newTabDirectory = QStringLiteral("active"); // active | home
 		QString newWindowDirectory = QStringLiteral("active"); // active | home
 		QString scrollbar = QStringLiteral("auto"); // auto | always | never
+		QString minimap = QStringLiteral("search"); // always | search | never
 		QString confirmClose = QStringLiteral("running"); // never | running | always
 		QString keepTabOpen = QStringLiteral("error"); // error | always | never: when a tab stays after its program ended
 		// topLeft | topCenter | topRight | bottomLeft | bottomCenter | bottomRight
@@ -180,6 +182,7 @@ public:
 	[[nodiscard]] QString workingDirectory() const { return this->mValues.workingDirectory; }
 	[[nodiscard]] QString tabBar() const { return this->mValues.tabBar; }
 	[[nodiscard]] QString scrollbar() const { return this->mValues.scrollbar; }
+	[[nodiscard]] QString minimap() const { return this->mValues.minimap; }
 	[[nodiscard]] QString confirmClose() const { return this->mValues.confirmClose; }
 	[[nodiscard]] bool shellIntegration() const { return this->mValues.shellIntegration; }
 	[[nodiscard]] QString keepTabOpen() const { return this->mValues.keepTabOpen; }

@@ -866,6 +866,8 @@ FloatingWindow {
             TerminalPane {
                 required property int index
 
+                minimapComponent: minimapPart.ready ? minimapPart.component : null
+
                 anchors.fill: parent
                 anchors.bottomMargin: endBarHeight
                 visible: index === window.currentIndex
@@ -969,6 +971,15 @@ FloatingWindow {
         parent: window.contentItem
     }
 
+    // Every terminal makes its own from this.
+    Part {
+        id: minimapPart
+
+        readonly property bool ready: component?.status === Component.Ready
+
+        source: Qt.resolvedUrl("Minimap.qml")
+    }
+
     Part {
         id: tabMenu
 
@@ -1033,7 +1044,7 @@ FloatingWindow {
         interval: 100
         running: true
         onTriggered: {
-            for (const part of [terminalMenu, windowMenu, tabMenu, closeDialog, pasteDialog, renameDialog, settingsPart])
+            for (const part of [minimapPart, terminalMenu, windowMenu, tabMenu, closeDialog, pasteDialog, renameDialog, settingsPart])
                 part.preload();
         }
     }

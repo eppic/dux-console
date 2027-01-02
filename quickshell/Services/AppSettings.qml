@@ -36,6 +36,7 @@ Singleton {
     readonly property string newTabDirectory: config.newTabDirectory
     readonly property string newWindowDirectory: config.newWindowDirectory
     readonly property string scrollbar: config.scrollbar
+    readonly property string minimap: config.minimap
     readonly property string confirmClose: config.confirmClose
     readonly property string keepTabOpen: config.keepTabOpen
     readonly property string findBarPosition: config.findBarPosition

@@ -13,6 +13,7 @@
 #include <atomic>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <vector>
 #include <ghostty/vt.h>
 
@@ -55,6 +56,8 @@ class TerminalItem: public QQuickPaintedItem {
 	// Megabytes of images programs can show, for the normal and the full-screen view each; 0 means none.
 	Q_PROPERTY(int imageMemory READ imageMemory WRITE setImageMemory NOTIFY imageMemoryChanged)
 	Q_PROPERTY(int paddingX READ paddingX WRITE setPaddingX NOTIFY paddingChanged)
+	// Room at the right edge that the text leaves free, for the minimap.
+	Q_PROPERTY(qreal reservedRight READ reservedRight WRITE setReservedRight NOTIFY reservedRightChanged)
 	Q_PROPERTY(int paddingY READ paddingY WRITE setPaddingY NOTIFY paddingChanged)
 	Q_PROPERTY(QColor foreground READ foreground WRITE setForeground NOTIFY colorsChanged)
 	Q_PROPERTY(QColor background READ background WRITE setBackground NOTIFY colorsChanged)
@@ -191,6 +194,8 @@ public:
 	[[nodiscard]] int paddingX() const { return this->mPaddingX; }
 	void setPaddingX(int v);
 	[[nodiscard]] int paddingY() const { return this->mPaddingY; }
+	[[nodiscard]] qreal reservedRight() const { return this->mReservedRight; }
+	void setReservedRight(qreal v);
 	void setPaddingY(int v);
 	[[nodiscard]] QColor foreground() const { return this->mForeground; }
 	void setForeground(const QColor& v);
@@ -301,6 +306,24 @@ public:
 	// it with the desktop's default program. False if it may not be or did not open.
 	Q_INVOKABLE bool canOpenLink(const QString& link) const;
 	Q_INVOKABLE bool openLink(const QString& link) const;
+	// What the minimap draws. Rows are counted from the oldest line of history the view can show;
+	// colors are 0 where there is nothing to draw.
+	struct OverviewCell {
+		QRgb text = 0;
+		QRgb background = 0;
+	};
+	struct OverviewMatch {
+		int row = 0;
+		int startX = 0;
+		int endX = 0; // inclusive
+		bool current = false;
+	};
+	// Fills `out` row by row with the first `columns` cells of each.
+	void readOverview(int firstRow, int columns, std::span<OverviewCell> out) const;
+	// The matches of the search in these rows, one for each row they cover.
+	[[nodiscard]] std::vector<OverviewMatch> overviewMatches(int firstRow, int rows) const;
+	// Another number whenever the text may have changed.
+	[[nodiscard]] uint64_t contentGeneration() const { return this->mGeneration.load(); }
 	// Shows the directory the program is in with the desktop's file manager.
 	Q_INVOKABLE bool openDirectory() const;
 
@@ -322,6 +345,7 @@ signals:
 	void scrollbackMemoryChanged();
 	void imageMemoryChanged();
 	void paddingChanged();
+	void reservedRightChanged();
 	void colorsChanged();
 	void commandChanged();
 	void titleChanged();
@@ -330,6 +354,8 @@ signals:
 	void programChanged();
 	void runningChanged();
 	void gridChanged();
+	// The text may have changed. Once per event-loop turn, however much a program prints.
+	void contentChanged();
 	void scrollChanged();
 	void searchChanged();
 	void linkClickChanged();
@@ -630,6 +656,7 @@ private:
 
 	int mPaddingX = 2;
 	int mPaddingY = 2;
+	qreal mReservedRight = 0;
 	QColor mForeground {0xeb, 0xee, 0xf0};
 	QColor mBackground {0x0a, 0x0f, 0x10};
 	bool mPaintsBackground = true;

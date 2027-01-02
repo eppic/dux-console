@@ -197,6 +197,7 @@ bool ConsoleSettings::parse(const QByteArray& json, Values& out, QString* error,
 	r.choice("newTabDirectory", {"active", "home"}, v.newTabDirectory);
 	r.choice("newWindowDirectory", {"active", "home"}, v.newWindowDirectory);
 	r.choice("scrollbar", {"auto", "always", "never"}, v.scrollbar);
+	r.choice("minimap", {"always", "search", "never"}, v.minimap);
 	r.choice("confirmClose", {"never", "running", "always"}, v.confirmClose);
 	r.choice("keepTabOpen", {"error", "always", "never"}, v.keepTabOpen);
 	r.choice("findBarPosition", {"topLeft", "topCenter", "topRight", "bottomLeft", "bottomCenter", "bottomRight"}, v.findBarPosition);
@@ -329,6 +330,7 @@ QVariantMap ConsoleSettings::toMap(const Values& v) {
 	    {"newTabDirectory", v.newTabDirectory},
 	    {"newWindowDirectory", v.newWindowDirectory},
 	    {"scrollbar", v.scrollbar},
+	    {"minimap", v.minimap},
 	    {"confirmClose", v.confirmClose},
 	    {"keepTabOpen", v.keepTabOpen},
 	    {"findBarPosition", v.findBarPosition},
